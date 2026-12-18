@@ -88,6 +88,8 @@ import com.aenua.lightsout.xr.model.DebateRunSnap
 import com.aenua.lightsout.xr.model.LlmProviderSpec
 import com.aenua.lightsout.xr.model.NearStageState
 import com.aenua.lightsout.xr.model.StockMarketPanel
+import com.aenua.lightsout.xr.model.intradayDefaultDaysOf
+import com.aenua.lightsout.xr.model.isIntradayPeriod
 import com.aenua.lightsout.xr.state.CockpitSpatialAnchorBridge
 import com.aenua.lightsout.xr.state.MarketBoardState
 import com.aenua.lightsout.xr.state.WorkbenchStore
@@ -366,6 +368,7 @@ private data class CockpitShellSlice(
     val isDebateRunning: Boolean,
     val lightsOutDimmingActive: Boolean,
     val firstBoardTargetHeightDp: Dp,
+    val showSettingsModal: Boolean,
     val hasModalOpen: Boolean,
     val hasDebateReportOpen: Boolean,
 )
@@ -394,6 +397,7 @@ private fun buildCockpitShellSlice(st: WorkbenchUiState): CockpitShellSlice {
         isDebateRunning = st.activeDebateRun?.status == "RUNNING",
         lightsOutDimmingActive = st.lightsOutDimmingActive,
         firstBoardTargetHeightDp = desiredBoardShellHeightFor(firstBoard),
+        showSettingsModal = st.showSettingsModal,
         hasModalOpen = st.showSettingsModal || st.showTradeModalSymbol != null,
         hasDebateReportOpen = st.expandedCardKey != null,
     )
@@ -403,6 +407,7 @@ private fun buildCockpitShellSlice(st: WorkbenchUiState): CockpitShellSlice {
 private data class IsolatedBoardSlice(
     val board: MarketBoardState,
     val isBoardActive: Boolean,
+    val canAddBoard: Boolean,
     val maVisible: Map<String, Boolean>,
     val initialized: Boolean,
     val loadingMarket: Boolean,
@@ -455,6 +460,17 @@ private fun edgeAlignedDockPose(
 
 private fun topTabPoseForFirstBoard(boardPose: RawPanelPose): RawPanelPose =
     boardPose.copy(zDp = max(boardPose.zDp + 3.2f, 19.2f))
+
+private fun offsetPoseAlongLocalRight(base: RawPanelPose, rightDp: Float): RawPanelPose {
+    val rad = Math.toRadians(base.yawDeg.toDouble())
+    val rx = cos(rad).toFloat()
+    val rz = (-sin(rad)).toFloat()
+    return RawPanelPose(
+        xDp = base.xDp + rx * rightDp,
+        zDp = base.zDp + rz * rightDp,
+        yawDeg = base.yawDeg,
+    )
+}
 
 /**
  * Zero-Resize Dual-Avatar Cross-Morph & Rigid-Body 3D Cockpit Glide Controller:
@@ -1493,6 +1509,15 @@ fun CenterMarketScreen() {
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "cockpitVisibilityFade",
     )
+    var wasInDebateStage by remember { mutableStateOf(shell.activeTopTab == SpatialTopTab.DEBATE) }
+    LaunchedEffect(shell.activeTopTab) {
+        if (shell.activeTopTab == SpatialTopTab.DEBATE) {
+            wasInDebateStage = true
+        } else if (wasInDebateStage) {
+            wasInDebateStage = false
+            runCatching { navigator.closeStage() }
+        }
+    }
     DisposableEffect(activity, shell.activeTopTab == SpatialTopTab.DEBATE) {
         val hostWin = activity?.window
         if (shell.activeTopTab == SpatialTopTab.DEBATE) {
@@ -1533,7 +1558,7 @@ fun CenterMarketScreen() {
             }
         }
 
-        // 1b. Dedicated Floating Top Tab Pill (`[ 自选 | 推演 ]`)
+        // 1b. Dedicated Floating Top Tab Pill (`[ 自选 | 推演 ]` + sibling `⚙` Settings button aligned 1:1 with Full Space)
         IsolatedFloatingTopTabHost(
             anchor = worldCenterAnchor,
             fromPose = glideController.topTabFromPose,
@@ -1543,6 +1568,7 @@ fun CenterMarketScreen() {
             activeTab = shell.activeTopTab,
             isDebateRunning = shell.isDebateRunning,
             lightsOutDimmingActive = shell.lightsOutDimmingActive,
+            showSettingsModal = shell.showSettingsModal,
             navigator = navigator,
         )
 
@@ -1616,6 +1642,7 @@ private fun IsolatedFloatingTopTabHost(
     activeTab: SpatialTopTab,
     isDebateRunning: Boolean,
     lightsOutDimmingActive: Boolean,
+    showSettingsModal: Boolean,
     navigator: SpatialNavigator,
 ) {
     val lengthConverter = LocalPhysicalLengthConverter.current
@@ -1641,11 +1668,12 @@ private fun IsolatedFloatingTopTabHost(
             localDpMeters = windowDpMeters,
         )
     }
+    val topBarYOffsetDp = -(liveFirstHeightDp * 0.5f + TOP_TAB_BAR_FLOATING_CENTER_OFFSET)
     GlidingSpatialAugmentPanel(
         anchor = anchor,
         fromPose = fromPose,
         toPose = toPose,
-        yOffsetDp = -(liveFirstHeightDp * 0.5f + TOP_TAB_BAR_FLOATING_CENTER_OFFSET),
+        yOffsetDp = topBarYOffsetDp,
         glideProgressState = glideProgressState,
         mode = PanelTransitionMode.STEADY_GLIDE,
         widthDp = null,
@@ -1678,6 +1706,63 @@ private fun IsolatedFloatingTopTabHost(
                 null
             },
         )
+    }
+
+    val settingsFromPose = remember(fromPose) { offsetPoseAlongLocalRight(fromPose, 156f) }
+    val settingsToPose = remember(toPose) { offsetPoseAlongLocalRight(toPose, 156f) }
+    GlidingSpatialAugmentPanel(
+        anchor = anchor,
+        fromPose = settingsFromPose,
+        toPose = settingsToPose,
+        yOffsetDp = topBarYOffsetDp,
+        glideProgressState = glideProgressState,
+        mode = PanelTransitionMode.STEADY_GLIDE,
+        widthDp = 46.dp,
+        heightDp = 46.dp,
+        focusable = false,
+    ) {
+        FloatingTopBarSettingsButton(
+            active = showSettingsModal,
+            onClick = { WorkbenchStore.setShowSettingsModal(!showSettingsModal) },
+        )
+    }
+}
+
+@Composable
+private fun FloatingTopBarSettingsButton(
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .subtleSpatialHover(scaleOnHover = 1.07f)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "打开设置" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(39.dp)
+                .clip(CircleShape)
+                .background(if (active) Color(0xFF2D2D33) else Color(0xF81C1C1E))
+                .border(
+                    1.dp,
+                    if (active) Color(0x52FFFFFF) else AppColors.borderStrong,
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "⚙",
+                style = PicoTheme.typography.titleMedium.copy(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = if (active) AppColors.textPrimary else AppColors.textSecondary,
+            )
+        }
     }
 }
 
@@ -2329,6 +2414,7 @@ private fun IsolatedMarketBoardHost(
         return IsolatedBoardSlice(
             board = b,
             isBoardActive = !useFallbackFirst && !isDormantHidden && st.activeMarketScreenId == targetId,
+            canAddBoard = st.canAddMarketScreen(),
             maVisible = st.maVisible,
             initialized = st.initialized,
             loadingMarket = st.loadingMarket,
@@ -2535,6 +2621,7 @@ private fun IsolatedMarketBoardHost(
                         MarketBoardCard(
                             board = activeMorphWide.board,
                             isBoardActive = false,
+                            canAddBoard = activeMorphWide.canAddBoard,
                             benchmarks = activeMorphWide.benchmarks,
                             maVisible = activeMorphWide.maVisible,
                             initialized = activeMorphWide.initialized,
@@ -2635,6 +2722,7 @@ private fun IsolatedMarketBoardHost(
                 MarketBoardCard(
                     board = slice.board,
                     isBoardActive = slice.isBoardActive,
+                    canAddBoard = slice.canAddBoard,
                     benchmarks = if (isFirstBoard) slice.benchmarks else emptyList(),
                     maVisible = slice.maVisible,
                     initialized = slice.initialized,
@@ -2781,6 +2869,7 @@ private fun IsolatedDebateReportOverlayHost() {
             onSelectVersion = { pid -> WorkbenchStore.selectPredictionVersion(pid) },
             onDeleteCurrentVersion = { pid -> WorkbenchStore.deletePredictionRecord(pid) },
             onRunMidweekCheck = { WorkbenchStore.runMidweekPatrol() },
+            onRunMidweekRevise = { WorkbenchStore.runMidweekRevision() },
             onRunWeekendReview = { WorkbenchStore.runWeekendReview() },
             onClose = {
                 WorkbenchStore.setExpandedNearCardExplicit(null)
@@ -2932,6 +3021,7 @@ private class MultiStockSlotEntry(
 private fun MarketBoardCard(
     board: MarketBoardState,
     isBoardActive: Boolean,
+    canAddBoard: Boolean = true,
     benchmarks: List<BenchmarkIndexSnap>,
     maVisible: Map<String, Boolean>,
     initialized: Boolean,
@@ -3001,8 +3091,15 @@ private fun MarketBoardCard(
                     isScreenActive = isBoardActive,
                     onActivateScreen = { WorkbenchStore.setActiveMarketScreen(board.boardId) },
                     onToggleIndices = { WorkbenchStore.toggleIndicesExpanded(board.boardId) },
-                    showSettingsButton = isFirstBoard,
-                    onOpenSettings = { WorkbenchStore.setShowSettingsModal(true) },
+                    showAddBoardButton = isFirstBoard,
+                    canAddBoard = canAddBoard,
+                    onAddBoard = {
+                        if (canAddBoard) {
+                            WorkbenchStore.addMarketBoard()
+                        } else {
+                            WorkbenchStore.showBanner("最多同时开启 5 个行情看板")
+                        }
+                    },
                     showCloseButton = hasMultipleBoards,
                     onCloseBoard = { WorkbenchStore.closeMarketBoard(board.boardId) },
                 )
@@ -3158,7 +3255,6 @@ private fun MarketBoardCard(
                                         onSelectAdjust = {},
                                         onToggleMa = {},
                                         onRecordTrade = {},
-                                        onRemoveFromWatchlist = {},
                                     )
                                 }
                             }
@@ -3256,7 +3352,6 @@ private fun MarketBoardCard(
                                         onSelectAdjust = { WorkbenchStore.setChartAdjust(it, board.boardId) },
                                         onToggleMa = { WorkbenchStore.toggleMaVisible(it) },
                                         onRecordTrade = { WorkbenchStore.openTradeModal(singlePanel.symbol, board.boardId) },
-                                        onRemoveFromWatchlist = { WorkbenchStore.removeStockFromWatchlist(singlePanel.symbol) },
                                     )
                                 }
                             }
@@ -3351,7 +3446,6 @@ private fun MarketBoardCard(
                                             onSelectAdjust = {},
                                             onToggleMa = {},
                                             onRecordTrade = {},
-                                            onRemoveFromWatchlist = {},
                                         )
                                     }
                                 }
@@ -3525,8 +3619,9 @@ private fun OriginalWindowTopBar(
     isScreenActive: Boolean = false,
     onActivateScreen: () -> Unit = {},
     onToggleIndices: () -> Unit,
-    showSettingsButton: Boolean = true,
-    onOpenSettings: () -> Unit = {},
+    showAddBoardButton: Boolean = true,
+    canAddBoard: Boolean = true,
+    onAddBoard: () -> Unit = {},
     showCloseButton: Boolean = false,
     onCloseBoard: () -> Unit = {},
 ) {
@@ -3719,7 +3814,7 @@ private fun OriginalWindowTopBar(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Right: Morandi Color Dot (only on Board 1 when multi-board) + Settings (`⚙` on Board 1) + Gaze-Friendly Close (`✕`)
+        // Right: Morandi Color Dot (only on Board 1 when multi-board) + Add Market Board (`＋` on Board 1) + Gaze-Friendly Close (`✕`)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -3732,14 +3827,17 @@ private fun OriginalWindowTopBar(
                 )
             }
 
-            if (showSettingsButton) {
+            if (showAddBoardButton) {
                 Box(
                     modifier = Modifier
                         .size(46.dp)
+                        .graphicsLayer { alpha = if (canAddBoard) 1f else 0.36f }
                         .clip(CircleShape)
-                        .subtleSpatialHover(scaleOnHover = 1.07f)
-                        .clickable(onClick = onOpenSettings)
-                        .semantics { contentDescription = "打开设置" },
+                        .subtleSpatialHover(enabled = canAddBoard, scaleOnHover = 1.07f)
+                        .clickable(onClick = onAddBoard)
+                        .semantics {
+                            contentDescription = if (canAddBoard) "新增居中行情看板" else "已达 5 个行情看板上限"
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -3750,14 +3848,25 @@ private fun OriginalWindowTopBar(
                             .border(1.dp, AppColors.borderSubtle, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "⚙",
-                            style = PicoTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = AppColors.textSecondary,
-                        )
+                        Canvas(modifier = Modifier.size(14.5.dp)) {
+                            val sw = 1.95.dp.toPx()
+                            val pad = size.minDimension * 0.12f
+                            val mid = size.minDimension * 0.5f
+                            drawLine(
+                                color = AppColors.textPrimary,
+                                start = Offset(pad, mid),
+                                end = Offset(size.width - pad, mid),
+                                strokeWidth = sw,
+                                cap = StrokeCap.Round,
+                            )
+                            drawLine(
+                                color = AppColors.textPrimary,
+                                start = Offset(mid, pad),
+                                end = Offset(mid, size.height - pad),
+                                strokeWidth = sw,
+                                cap = StrokeCap.Round,
+                            )
+                        }
                     }
                 }
             }
@@ -3821,27 +3930,24 @@ private fun OriginalSingleStockDetailCanvas(
     onSelectAdjust: (String) -> Unit,
     onToggleMa: (String) -> Unit,
     onRecordTrade: () -> Unit,
-    onRemoveFromWatchlist: () -> Unit,
 ) {
     val q = panel.quote
-    val periodOptions = listOf("intraday" to "分时", "day" to "日线", "week" to "周线", "month" to "月线")
+    val periodOptions = listOf(
+        "intraday" to "分时1",
+        "intraday_5d" to "分时5",
+        "day" to "日线",
+        "week" to "周线",
+        "month" to "月线",
+    )
     val selectedPeriodIdx = periodOptions.indexOfFirst { it.first == chartPeriod }.coerceAtLeast(0)
     val adjustOptions = listOf("qfq" to "前复权", "hfq" to "后复权", "none" to "不复权")
     val selectedAdjustIdx = adjustOptions.indexOfFirst { it.first == chartAdjust }.coerceAtLeast(0)
-    var confirmRemove by remember(panel.symbol) { mutableStateOf(false) }
-
-    LaunchedEffect(confirmRemove) {
-        if (confirmRemove) {
-            delay(3_000L)
-            confirmRemove = false
-        }
-    }
 
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 1. `.stock-hero`: Code + Name + Exchange subtitle + Remove-from-watchlist button
+        // 1. `.stock-hero`: Code + Name + Exchange subtitle
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -3884,21 +3990,6 @@ private fun OriginalSingleStockDetailCanvas(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            SleekPillButton(
-                label = if (confirmRemove) "确认删去?" else "删去自选",
-                small = true,
-                variant = if (confirmRemove) PillVariant.AccentRed else PillVariant.DangerSoft,
-                onClick = {
-                    if (confirmRemove) {
-                        confirmRemove = false
-                        onRemoveFromWatchlist()
-                    } else {
-                        confirmRemove = true
-                    }
-                },
-                modifier = Modifier.semantics { contentDescription = "从自选股中删去当前股票" },
-            )
         }
 
         val ccy = currencySymbolOf(panel.market, panel.symbol)
@@ -3944,7 +4035,7 @@ private fun OriginalSingleStockDetailCanvas(
                         selectedIndex = selectedPeriodIdx,
                         onSelect = { idx -> onSelectPeriod(periodOptions[idx].first) },
                     )
-                    if (chartPeriod != "intraday") {
+                    if (!isIntradayPeriod(chartPeriod)) {
                         CapsuleSegGroup(
                             options = adjustOptions.map { it.second },
                             selectedIndex = selectedAdjustIdx,
@@ -3994,7 +4085,7 @@ private fun OriginalSingleStockDetailCanvas(
                         selectedIndex = selectedPeriodIdx,
                         onSelect = { idx -> onSelectPeriod(periodOptions[idx].first) },
                     )
-                    if (chartPeriod != "intraday") {
+                    if (!isIntradayPeriod(chartPeriod)) {
                         CapsuleSegGroup(
                             options = adjustOptions.map { it.second },
                             selectedIndex = selectedAdjustIdx,
@@ -4108,14 +4199,20 @@ private fun MultiStockWorkspaceView(
     if (justWokeFromDormant) {
         wakeGeneration++
     }
-    val periodOptions = listOf("intraday" to "分时", "day" to "日线", "week" to "周线", "month" to "月线")
+    val periodOptions = listOf(
+        "intraday" to "分时1",
+        "intraday_5d" to "分时5",
+        "day" to "日线",
+        "week" to "周线",
+        "month" to "月线",
+    )
     val selectedPeriodIdx = periodOptions.indexOfFirst { it.first == chartPeriod }.coerceAtLeast(0)
     val bySymbol = remember(panels) { panels.associateBy { it.symbol } }
     val orderedPanels = remember(panels, selectedSymbols) {
         selectedSymbols.mapNotNull { bySymbol[it] }.ifEmpty { panels }
     }
     val totalSelected = orderedPanels.size
-    val isIntraday = chartPeriod == "intraday"
+    val isIntraday = isIntradayPeriod(chartPeriod)
 
     // Build UNIFORM 5-minute chronological union master timeline across all stacked panels:
     // Every stock (`A-share`, `HKEX 00752 笔克远东`, `NEEQ 874660 小鸟科技`) is aggregated onto standard
@@ -4164,7 +4261,8 @@ private fun MultiStockWorkspaceView(
     fun defaultMasterRange(): Pair<Int, Int> {
         if (masterSize <= 1) return 0 to max(0, masterSize - 1)
         if (isIntraday && masterUniqueDates.isNotEmpty()) {
-            val targetDate = masterUniqueDates[max(0, masterUniqueDates.size - 5)]
+            val defaultDays = intradayDefaultDaysOf(chartPeriod)
+            val targetDate = masterUniqueDates[max(0, masterUniqueDates.size - defaultDays)]
             val idx = masterPointDates.indexOfFirst { it >= targetDate }
             return (if (idx >= 0) idx else 0) to (masterSize - 1)
         }
@@ -4439,7 +4537,7 @@ private fun MultiStockWorkspaceView(
                     selectedIndex = selectedPeriodIdx,
                     onSelect = { idx -> onSelectPeriod(periodOptions[idx].first) },
                 )
-                if (chartPeriod != "intraday") {
+                if (!isIntraday) {
                     CapsuleSegGroup(
                         options = adjustOptions.map { it.second },
                         selectedIndex = selectedAdjustIdx,
@@ -4783,7 +4881,7 @@ private fun AppleMultiStockCell(
  * - Config (`config`): Single unified `模型` field + decoupled `API Key` save (does not hijack `主推理` when configuring a secondary provider)
  * - Role Routing (`role_routing`): Minimalist `模型选择` (`主推理` / `压力测试`)
  * - Fees (`fees`): 4 A-share fee rate fields (`交易费率`)
- * - Beta Token (`beta_token`): Register / Login / 4-digit XR Pairing + `启用内测 Token / 切回自备 Key`
+ * - Beta Token (`beta_token`): Register / Login + `启用内测 Token / 切回自备 Key`
  */
 @Composable
 fun CloudAndByokSettingsOverlay(
@@ -4793,9 +4891,10 @@ fun CloudAndByokSettingsOverlay(
 ) {
     val clipboard = LocalClipboardManager.current
 
-    // Navigation view: "primary" | "more" | "config" | "role_routing" | "fees" | "beta_token"
+    // Navigation view: "primary" | "more" | "config" | "role_routing" | "fees" | "debate_style" | "beta_token"
     var settingsView by remember { mutableStateOf("primary") }
     var byokOriginView by remember { mutableStateOf("primary") }
+    var debateStyleOriginView by remember { mutableStateOf("primary") }
     var showMoreMenu by remember { mutableStateOf(false) }
     var editingProviderId by remember { mutableStateOf(state.cloudAccount.resolvedProvider.ifBlank { "gemini" }) }
 
@@ -4822,7 +4921,7 @@ fun CloudAndByokSettingsOverlay(
     var feeStampDuty by remember { mutableStateOf("0.0005") }
     var feeTransfer by remember { mutableStateOf("0.00001") }
 
-    // Beta token (`内测获Token`) state: 0=注册内测, 1=账号登录, 2=配对码
+    // Beta token (`内测获Token`) state: 0=注册内测, 1=账号登录
     var authTab by remember { mutableIntStateOf(0) }
     var regEmail by remember { mutableStateOf("") }
     var regPwd by remember { mutableStateOf("") }
@@ -4831,7 +4930,6 @@ fun CloudAndByokSettingsOverlay(
     var loginPwd by remember { mutableStateOf("") }
     var authMsg by remember { mutableStateOf<String?>(null) }
     var authBusy by remember { mutableStateOf(false) }
-    var pairCode by remember { mutableStateOf("") }
 
     fun openProviderConfig(spec: LlmProviderSpec, origin: String) {
         showMoreMenu = false
@@ -4882,11 +4980,23 @@ fun CloudAndByokSettingsOverlay(
         settingsView = "fees"
     }
 
+    fun openDebateStyleView(origin: String = "primary") {
+        showMoreMenu = false
+        expandedRoleDropdown = null
+        WorkbenchStore.clearSettingsVerifyError()
+        debateStyleOriginView = origin
+        settingsView = "debate_style"
+    }
+
     fun handleBack() {
         showMoreMenu = false
         expandedRoleDropdown = null
         WorkbenchStore.clearSettingsVerifyError()
-        settingsView = if (settingsView == "config") byokOriginView else "primary"
+        settingsView = when (settingsView) {
+            "config" -> byokOriginView
+            "debate_style" -> debateStyleOriginView
+            else -> "primary"
+        }
     }
 
     val headerTitle = when (settingsView) {
@@ -4894,6 +5004,7 @@ fun CloudAndByokSettingsOverlay(
         "config" -> editingSpec.name
         "role_routing" -> "模型选择"
         "fees" -> "交易费率"
+        "debate_style" -> "推演样式"
         "beta_token" -> "内测获Token"
         else -> "模型和费用"
     }
@@ -5122,10 +5233,50 @@ fun CloudAndByokSettingsOverlay(
                         }
 
                         "more" -> {
+                            val currentStyleLabel = when (state.debateCardLayout) {
+                                1 -> "极简横条 (L2)"
+                                2 -> "海报方卡 (L3)"
+                                else -> "经典全景 (L1)"
+                            }
                             Column(
                                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val styleEntryShape = RoundedCornerShape(11.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(styleEntryShape)
+                                        .background(Color(0x0DFFFFFF))
+                                        .border(1.dp, AppColors.borderSubtle, styleEntryShape)
+                                        .subtleSpatialHover()
+                                        .clickable { openDebateStyleView(origin = "more") }
+                                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "推演样式",
+                                        style = PicoTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                        color = AppColors.textPrimary,
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = currentStyleLabel,
+                                            style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.8.sp),
+                                            color = AppColors.textSecondary,
+                                        )
+                                        Text(
+                                            text = "→",
+                                            style = PicoTheme.typography.bodyTiny.copy(fontSize = 12.sp),
+                                            color = AppColors.textMuted,
+                                        )
+                                    }
+                                }
+
                                 XrHarnessDebtWarningBanner(text = state.cloudAccount.unrecommendedWarning)
                                 Column {
                                     moreProviders.forEachIndexed { idx, spec ->
@@ -5143,6 +5294,13 @@ fun CloudAndByokSettingsOverlay(
                                     }
                                 }
                             }
+                        }
+
+                        "debate_style" -> {
+                            XrDebateCardStyleSelectorView(
+                                selectedLayout = state.debateCardLayout,
+                                onSelectLayout = { WorkbenchStore.setDebateCardLayout(it) },
+                            )
                         }
 
                         "config" -> {
@@ -5680,7 +5838,7 @@ fun CloudAndByokSettingsOverlay(
                                         )
                                     }
 
-                                    // Tabs: 注册内测 | 账号登录 | 头显配对码
+                                    // Tabs: 注册内测 | 账号登录
                                     val tabBarShape = RoundedCornerShape(10.dp)
                                     Row(
                                         modifier = Modifier
@@ -5691,7 +5849,7 @@ fun CloudAndByokSettingsOverlay(
                                             .padding(3.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        listOf("注册内测", "账号登录", "4位配对码").forEachIndexed { idx, tLabel ->
+                                        listOf("注册内测", "账号登录").forEachIndexed { idx, tLabel ->
                                             val active = authTab == idx
                                             val itemShape = RoundedCornerShape(8.dp)
                                             Box(
@@ -5796,7 +5954,7 @@ fun CloudAndByokSettingsOverlay(
                                             }
                                         }
 
-                                        1 -> {
+                                        else -> {
                                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Text("邮箱", style = PicoTheme.typography.bodyTiny, color = AppColors.textSecondary)
@@ -5861,80 +6019,6 @@ fun CloudAndByokSettingsOverlay(
                                                 }
                                             }
                                         }
-
-                                        else -> {
-                                            Text(
-                                                text = "在桌面或网页端登录后生成 4 位头显配对码，免输密码快速绑定：",
-                                                style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.5.sp),
-                                                color = AppColors.textSecondary,
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                            ) {
-                                                for (i in 0 until 4) {
-                                                    val ch = pairCode.getOrNull(i)?.toString() ?: "·"
-                                                    val activeSlot = i == pairCode.length
-                                                    val slotShape = RoundedCornerShape(11.dp)
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(54.dp, 50.dp)
-                                                            .clip(slotShape)
-                                                            .background(AppColors.bgInput)
-                                                            .border(
-                                                                1.dp,
-                                                                if (activeSlot) Color(0x45FFFFFF) else AppColors.borderSubtle,
-                                                                slotShape,
-                                                            ),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = ch,
-                                                            style = PicoTheme.typography.headlineSmall.copy(
-                                                                fontSize = 21.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                fontFamily = FontFamily.Monospace,
-                                                            ),
-                                                            color = if (ch == "·") AppColors.textMuted else AppColors.textPrimary,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Column(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalArrangement = Arrangement.spacedBy(7.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                            ) {
-                                                listOf(listOf("1", "2", "3", "4", "5"), listOf("6", "7", "8", "9", "0")).forEach { rowDigits ->
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                        rowDigits.forEach { d ->
-                                                            SleekPillButton(
-                                                                label = d,
-                                                                variant = PillVariant.Dark,
-                                                                modifier = Modifier.width(50.dp),
-                                                                onClick = { if (pairCode.length < 4) pairCode += d },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    SleekPillButton(label = "清空", small = true, variant = PillVariant.Ghost, onClick = { pairCode = "" })
-                                                    SleekPillButton(
-                                                        label = "退格",
-                                                        small = true,
-                                                        variant = PillVariant.Ghost,
-                                                        onClick = { if (pairCode.isNotEmpty()) pairCode = pairCode.dropLast(1) },
-                                                    )
-                                                    SleekPillButton(
-                                                        label = "立即绑定",
-                                                        small = true,
-                                                        variant = PillVariant.Primary,
-                                                        enabled = pairCode.length == 4,
-                                                        onClick = { WorkbenchStore.exchangeXrPairCode(pairCode, state.cloudAccount.baseUrl) },
-                                                    )
-                                                }
-                                            }
-                                        }
                                     }
 
                                     Text(
@@ -5949,7 +6033,7 @@ fun CloudAndByokSettingsOverlay(
                 }
             }
 
-            // Floating `⋯` Popover Menu (`模型选择` / `交易费率`)
+            // Floating `⋯` Popover Menu (`模型选择` / `交易费率` / `推演样式`)
             if (showMoreMenu && settingsView == "primary") {
                 Box(
                     modifier = Modifier
@@ -6000,6 +6084,23 @@ fun CloudAndByokSettingsOverlay(
                         )
                         Text("→", style = PicoTheme.typography.bodyTiny.copy(fontSize = 12.sp), color = AppColors.textMuted)
                     }
+                    EditorialHairline()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .subtleSpatialHover()
+                            .clickable { openDebateStyleView(origin = "primary") }
+                            .padding(horizontal = 13.dp, vertical = 9.5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "推演样式",
+                            style = PicoTheme.typography.bodySmall.copy(fontSize = 12.8.sp, fontWeight = FontWeight.Medium),
+                            color = AppColors.textPrimary,
+                        )
+                        Text("→", style = PicoTheme.typography.bodyTiny.copy(fontSize = 12.sp), color = AppColors.textMuted)
+                    }
                 }
             }
         }
@@ -6016,6 +6117,289 @@ fun CloudAndByokSettingsOverlay(
             contentAlignment = Alignment.Center,
         ) {
             modalCardContent()
+        }
+    }
+}
+
+private data class XrDebateCardStyleOption(
+    val layoutId: Int,
+    val codeTag: String,
+    val title: String,
+    val subtitle: String,
+    val isDefault: Boolean = false,
+)
+
+@Composable
+private fun XrDebateCardStyleSelectorView(
+    selectedLayout: Int,
+    onSelectLayout: (Int) -> Unit,
+) {
+    val morandiAccent = marketScreenAccentColor(0)
+    val options = remember {
+        listOf(
+            XrDebateCardStyleOption(
+                layoutId = 0,
+                codeTag = "L1",
+                title = "经典全景",
+                subtitle = "顶部名称代码与现价涨跌并排，下方通透平滑周走势曲线",
+                isDefault = true,
+            ),
+            XrDebateCardStyleOption(
+                layoutId = 1,
+                codeTag = "L2",
+                title = "极简横条",
+                subtitle = "左名码 · 中间悬浮微曲线 · 右现价与涨跌胶囊，纤薄轻盈",
+            ),
+            XrDebateCardStyleOption(
+                layoutId = 2,
+                codeTag = "L3",
+                title = "海报方卡",
+                subtitle = "大字报等宽现价醒目呈现，底部满出血波浪渐变曲线",
+            ),
+        )
+    }
+
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "选择推演空间中自选股票悬浮卡片的显示布局，点击即刻生效。",
+            style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.8.sp),
+            color = AppColors.textMuted,
+        )
+
+        options.forEach { opt ->
+            val isSelected = selectedLayout.coerceIn(0, 2) == opt.layoutId
+            val cardShape = RoundedCornerShape(13.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(if (isSelected) Color(0x1F8CA896) else Color(0x0DFFFFFF))
+                    .border(
+                        width = if (isSelected) 1.25.dp else 1.dp,
+                        color = if (isSelected) morandiAccent.copy(alpha = 0.80f) else AppColors.borderSubtle,
+                        shape = cardShape,
+                    )
+                    .subtleSpatialHover()
+                    .clickable { onSelectLayout(opt.layoutId) }
+                    .padding(horizontal = 13.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 左侧微型卡片骨架缩略图
+                XrDebateStyleMiniPreview(
+                    layoutId = opt.layoutId,
+                    highlighted = isSelected,
+                    accentColor = morandiAccent,
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = opt.title,
+                            style = PicoTheme.typography.titleSmall.copy(
+                                fontSize = 13.8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = AppColors.textPrimary,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color(0x1AFFFFFF))
+                                .padding(horizontal = 5.5.dp, vertical = 1.5.dp),
+                        ) {
+                            Text(
+                                text = opt.codeTag,
+                                style = PicoTheme.typography.bodyTiny.copy(
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = AppColors.textSecondary,
+                            )
+                        }
+                        if (opt.isDefault) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0x1F8CA896))
+                                    .border(0.8.dp, morandiAccent.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 5.5.dp, vertical = 1.5.dp),
+                            ) {
+                                Text(
+                                    text = "默认",
+                                    style = PicoTheme.typography.bodyTiny.copy(
+                                        fontSize = 9.8.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = Color(0xFFC5E3D0),
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = opt.subtitle,
+                        style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.4.sp),
+                        color = if (isSelected) AppColors.textSecondary else AppColors.textMuted,
+                    )
+                }
+
+                // 右侧选中态圆点指示器
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) morandiAccent else Color.Transparent)
+                        .border(
+                            1.2.dp,
+                            if (isSelected) morandiAccent else Color(0x38FFFFFF),
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Text(
+                            text = "✓",
+                            style = PicoTheme.typography.bodyTiny.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = Color(0xFF131614),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun XrDebateStyleMiniPreview(
+    layoutId: Int,
+    highlighted: Boolean,
+    accentColor: Color,
+) {
+    val frameShape = RoundedCornerShape(9.dp)
+    val curveColor = if (highlighted) Color(0xFFFF6B74) else Color(0xB8FF6B74)
+    val barColorPrimary = if (highlighted) Color(0xD9FFFFFF) else Color(0x8CFFFFFF)
+    val barColorMuted = if (highlighted) Color(0x66FFFFFF) else Color(0x3DFFFFFF)
+
+    Box(
+        modifier = Modifier
+            .size(width = 58.dp, height = 40.dp)
+            .clip(frameShape)
+            .background(Color(0x80131316))
+            .border(
+                1.dp,
+                if (highlighted) accentColor.copy(alpha = 0.60f) else Color(0x28FFFFFF),
+                frameShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (layoutId) {
+                1 -> {
+                    // L2 极简横条：上下留白纤薄横卡，左名码 + 中微曲线 + 右现价胶囊
+                    val topY = h * 0.22f
+                    val barH = h * 0.56f
+                    drawRoundRect(
+                        color = Color(0x18FFFFFF),
+                        topLeft = Offset(w * 0.06f, topY),
+                        size = Size(w * 0.88f, barH),
+                        cornerRadius = CornerRadius(6f, 6f),
+                    )
+                    drawRoundRect(
+                        color = barColorPrimary,
+                        topLeft = Offset(w * 0.12f, h * 0.36f),
+                        size = Size(w * 0.20f, 3.2f),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+                    drawRoundRect(
+                        color = barColorMuted,
+                        topLeft = Offset(w * 0.12f, h * 0.54f),
+                        size = Size(w * 0.14f, 2.4f),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+                    val p = Path().apply {
+                        moveTo(w * 0.38f, h * 0.58f)
+                        cubicTo(w * 0.45f, h * 0.62f, w * 0.51f, h * 0.36f, w * 0.61f, h * 0.40f)
+                    }
+                    drawPath(p, color = curveColor, style = Stroke(width = 2.2f, cap = StrokeCap.Round))
+                    drawRoundRect(
+                        color = curveColor.copy(alpha = 0.38f),
+                        topLeft = Offset(w * 0.68f, h * 0.42f),
+                        size = Size(w * 0.20f, h * 0.18f),
+                        cornerRadius = CornerRadius(4f, 4f),
+                    )
+                }
+
+                2 -> {
+                    // L3 海报方卡：居中紧凑方卡，上方大字报价格条 + 底部满出血波浪
+                    val leftX = w * 0.16f
+                    val boxW = w * 0.68f
+                    drawRoundRect(
+                        color = Color(0x18FFFFFF),
+                        topLeft = Offset(leftX, h * 0.08f),
+                        size = Size(boxW, h * 0.84f),
+                        cornerRadius = CornerRadius(7f, 7f),
+                    )
+                    drawRoundRect(
+                        color = barColorMuted,
+                        topLeft = Offset(leftX + boxW * 0.14f, h * 0.20f),
+                        size = Size(boxW * 0.36f, 2.5f),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+                    drawRoundRect(
+                        color = barColorPrimary,
+                        topLeft = Offset(leftX + boxW * 0.14f, h * 0.36f),
+                        size = Size(boxW * 0.54f, 4.6f),
+                        cornerRadius = CornerRadius(2.5f, 2.5f),
+                    )
+                    val p = Path().apply {
+                        moveTo(leftX + 2f, h * 0.78f)
+                        cubicTo(leftX + boxW * 0.34f, h * 0.82f, leftX + boxW * 0.62f, h * 0.56f, leftX + boxW - 2f, h * 0.60f)
+                    }
+                    drawPath(p, color = curveColor, style = Stroke(width = 2.3f, cap = StrokeCap.Round))
+                }
+
+                else -> {
+                    // L1 经典全景：顶部左右双栏抬头 + 下方通透平滑曲线
+                    drawRoundRect(
+                        color = barColorPrimary,
+                        topLeft = Offset(w * 0.13f, h * 0.20f),
+                        size = Size(w * 0.28f, 3.4f),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+                    drawRoundRect(
+                        color = barColorMuted,
+                        topLeft = Offset(w * 0.13f, h * 0.33f),
+                        size = Size(w * 0.18f, 2.4f),
+                        cornerRadius = CornerRadius(2f, 2f),
+                    )
+                    drawRoundRect(
+                        color = curveColor.copy(alpha = 0.45f),
+                        topLeft = Offset(w * 0.64f, h * 0.21f),
+                        size = Size(w * 0.23f, 5.2f),
+                        cornerRadius = CornerRadius(3f, 3f),
+                    )
+                    val p = Path().apply {
+                        moveTo(w * 0.13f, h * 0.76f)
+                        cubicTo(w * 0.36f, h * 0.82f, w * 0.58f, h * 0.48f, w * 0.87f, h * 0.54f)
+                    }
+                    drawPath(p, color = curveColor, style = Stroke(width = 2.4f, cap = StrokeCap.Round))
+                }
+            }
         }
     }
 }

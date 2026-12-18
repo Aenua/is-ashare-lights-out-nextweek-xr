@@ -9,6 +9,7 @@ import com.aenua.lightsout.xr.bridge.PythonBridge
 import com.aenua.lightsout.xr.model.*
 import com.aenua.lightsout.xr.theme.AppColors
 import com.aenua.lightsout.xr.ui.components.SpatialTopTab
+import com.aenua.lightsout.xr.ui.stage.DebateStageLayoutTuning
 import com.pico.spatial.ui.platform.ability.UpperLimbRenderMode
 import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
@@ -106,6 +107,7 @@ data class WorkbenchUiState(
     val showSettingsModal: Boolean = false,
     val verifyingSettings: Boolean = false,
     val settingsVerifyError: String? = null,
+    val debateCardLayout: Int = 0, // 0=L1经典全景(默认), 1=L2极简横条, 2=L3海报方卡
     val showAddStockModal: Boolean = false,
     val searchCandidates: List<StockSearchCandidate> = emptyList(),
     val showTradeModalSymbol: String? = null,
@@ -126,6 +128,9 @@ data class WorkbenchUiState(
         marketBoards.forEach { b -> b.selectedSymbols.forEach { set.add(it) } }
         return set.toList()
     }
+
+    fun hasAllWeeklyTrends(): Boolean =
+        watchlist.isNotEmpty() && watchlist.all { wl -> (watchlistWeeklyTrends[wl.symbol]?.points?.size ?: 0) >= 2 }
 }
 
 /**
@@ -149,6 +154,8 @@ object WorkbenchStore {
     private var resumeSyncJob: Job? = null
     private var initialSideWindowsDispatched: Boolean = false
     private var debateStageOpen: Boolean = false
+    @Volatile
+    private var lastStageExitAtMs: Long = 0L
     private var boardSeq: Int = 1
     private var sideWindowSeq: Int = 0
     private var currentLeftWatchlistTag: String = TAG_LEFT_WATCHLIST
@@ -215,12 +222,13 @@ object WorkbenchStore {
     private val panelCache = java.util.concurrent.ConcurrentHashMap<String, CachedPanelEntry>()
 
     private fun panelCacheKey(symbol: String, period: String, adjust: String): String {
-        val effAdj = if (period == "intraday") "qfq" else adjust
-        return "$period:$effAdj:$symbol"
+        val rawPeriod = backendPeriodOf(period)
+        val effAdj = if (rawPeriod == "intraday") "qfq" else adjust
+        return "$rawPeriod:$effAdj:$symbol"
     }
 
     private fun StockMarketPanel.hasChartPayload(period: String): Boolean =
-        if (period == "intraday") {
+        if (isIntradayPeriod(period)) {
             intradayPoints5m.isNotEmpty() || intradayPoints1m.isNotEmpty() || intradayPoints.isNotEmpty()
         } else {
             bars.isNotEmpty()
@@ -240,17 +248,22 @@ object WorkbenchStore {
     ): List<StockMarketPanel> {
         val slice = symbols.take(12)
         if (slice.isEmpty()) return emptyList()
+        val rawPeriod = backendPeriodOf(period)
         val wlBySym = cur.watchlist.associateBy { it.symbol }
         val existingBySym = existingPanels.associateBy { it.symbol }
         return slice.map { sym ->
             val wl = wlBySym[sym]
             val existing = existingBySym[sym]?.takeIf {
-                it.period == period && (period == "intraday" || it.adjust == adjust) && it.hasChartPayload(period)
+                backendPeriodOf(it.period) == rawPeriod &&
+                    (rawPeriod == "intraday" || it.adjust == adjust) &&
+                    it.hasChartPayload(period)
             }
             val cached = existing ?: panelCache[panelCacheKey(sym, period, adjust)]?.panel
             if (cached != null) {
-                if (wl?.quote != null && (cached.quote != wl.quote || cached.position != wl.position)) {
-                    cached.copy(quote = wl.quote, position = wl.position)
+                val nextQuote = wl?.quote ?: cached.quote
+                val nextPos = wl?.position ?: cached.position
+                if (cached.period != period || cached.quote != nextQuote || cached.position != nextPos) {
+                    cached.copy(period = period, quote = nextQuote, position = nextPos)
                 } else {
                     cached
                 }
@@ -287,15 +300,39 @@ object WorkbenchStore {
         return true
     }
 
+    private const val PREFS_NAME = "lightsout_xr_prefs"
+    private const val PREF_KEY_DEBATE_CARD_LAYOUT = "debate_card_layout"
+
     fun initialize(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
+        val savedLayout = runCatching {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(PREF_KEY_DEBATE_CARD_LAYOUT, 0)
+        }.getOrDefault(0).coerceIn(0, 2)
+        _state.update { it.copy(debateCardLayout = savedLayout) }
+        DebateStageLayoutTuning.setWatchlistCardLayout(savedLayout)
         scope.launch {
             PythonBridge.call(appContext, "init_runtime")
+            PythonBridge.call(appContext, "clear_failed_debate_runs")
             loadSettings()
             refreshWatchlist(initialBoot = true)
             startBackgroundQuoteTicker()
             syncServerPredictionsQuietly()
+        }
+    }
+
+    fun setDebateCardLayout(layout: Int) {
+        val clamped = layout.coerceIn(0, 2)
+        _state.update { it.copy(debateCardLayout = clamped) }
+        DebateStageLayoutTuning.setWatchlistCardLayout(clamped)
+        if (::appContext.isInitialized) {
+            runCatching {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt(PREF_KEY_DEBATE_CARD_LAYOUT, clamped)
+                    .apply()
+            }
         }
     }
 
@@ -375,7 +412,7 @@ object WorkbenchStore {
         _state.update { it.copy(workbenchOpen = open) }
         if (open) {
             refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
         }
@@ -407,6 +444,8 @@ object WorkbenchStore {
     fun switchToWatchlistTab(navigator: SpatialNavigator? = null) {
         widgetRefreshJob?.cancel()
         debateStageOpen = false
+        lastStageExitAtMs = System.currentTimeMillis()
+        clearFailedDebateRuns()
         _state.update {
             it.copy(
                 activeTopTab = SpatialTopTab.WATCHLIST,
@@ -415,6 +454,7 @@ object WorkbenchStore {
                 widgetDrawerVisible = false,
                 expandedCardKey = null,
                 showWidgetCatalogWindow = false,
+                showSettingsModal = false,
                 lightsOutDimmingActive = false,
             )
         }
@@ -439,6 +479,9 @@ object WorkbenchStore {
         autoStartDebate: Boolean = false,
         toggleIfAlreadyOpen: Boolean = false,
     ) {
+        if (toggleIfAlreadyOpen && !autoStartDebate && (System.currentTimeMillis() - lastStageExitAtMs) in 0L..450L) {
+            return
+        }
         val cur = _state.value
         if (toggleIfAlreadyOpen && cur.activeTopTab == SpatialTopTab.DEBATE && !autoStartDebate) {
             switchToWatchlistTab(navigator)
@@ -454,6 +497,7 @@ object WorkbenchStore {
         }
 
         if (navigator == null) {
+            clearFailedDebateRuns()
             _state.update {
                 it.copy(
                     activeTopTab = SpatialTopTab.DEBATE,
@@ -466,8 +510,8 @@ object WorkbenchStore {
                     lightsOutDimmingActive = false,
                 )
             }
-            refreshNearStageCards()
-            if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+            refreshNearStageCards(purgeFailedRuns = true)
+            if (!_state.value.hasAllWeeklyTrends()) {
                 refreshWatchlistWeeklyTrends(forceFresh = false)
             }
             if (autoStartDebate) startWeeklyDebate()
@@ -487,6 +531,7 @@ object WorkbenchStore {
             }.getOrNull()
             if (res is OpenStageResult.Allowed) {
                 debateStageOpen = true
+                clearFailedDebateRuns()
                 _state.update {
                     it.copy(
                         activeTopTab = SpatialTopTab.DEBATE,
@@ -499,7 +544,7 @@ object WorkbenchStore {
                         lightsOutDimmingActive = false,
                     )
                 }
-                refreshNearStageCards()
+                refreshNearStageCards(purgeFailedRuns = true)
                 if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
                     refreshWatchlistWeeklyTrends(forceFresh = false)
                 }
@@ -529,6 +574,7 @@ object WorkbenchStore {
         debateStageOpen = false
         if (_state.value.activeTopTab == backgroundedTab) {
             widgetRefreshJob?.cancel()
+            clearFailedDebateRuns()
             _state.update {
                 it.copy(
                     activeTopTab = SpatialTopTab.WATCHLIST,
@@ -555,6 +601,7 @@ object WorkbenchStore {
         debateStageOpen = false
         if (_state.value.activeTopTab == disposedTab) {
             widgetRefreshJob?.cancel()
+            clearFailedDebateRuns()
             _state.update {
                 it.copy(
                     activeTopTab = SpatialTopTab.WATCHLIST,
@@ -730,7 +777,7 @@ object WorkbenchStore {
         }
         if (active) {
             refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
             loadSpatialWidgets(refreshData = true)
@@ -862,10 +909,14 @@ object WorkbenchStore {
                     }
                 }
                 _state.update { st ->
+                    val preserveCachedSummary = summary.holdingCount > 0 &&
+                        mergedItems.any { m -> m.quote != null } &&
+                        summary.totalMarketValue == 0.0 &&
+                        cur.portfolioSummary.totalMarketValue > 0.0
                     val base = st.copy(
                         initialized = true,
                         watchlist = mergedItems,
-                        portfolioSummary = if (mergedItems.any { m -> m.quote != null } && summary.totalMarketValue == 0.0 && cur.portfolioSummary.totalMarketValue > 0.0) cur.portfolioSummary else summary,
+                        portfolioSummary = if (preserveCachedSummary) cur.portfolioSummary else summary,
                         focusSymbol = nextFocus,
                         marketBoards = nextBoards,
                     )
@@ -884,7 +935,7 @@ object WorkbenchStore {
                         refreshCenterMarketPanels(onlyMissingOrStale = true)
                     }
                     if (_state.value.activeTopTab == SpatialTopTab.DEBATE ||
-                        _state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size
+                        !_state.value.hasAllWeeklyTrends()
                     ) {
                         refreshWatchlistWeeklyTrends(forceFresh = false)
                     }
@@ -897,30 +948,42 @@ object WorkbenchStore {
 
     fun refreshWatchlistWeeklyTrends(forceFresh: Boolean = false) {
         if (!isNetworkAvailable() && !forceFresh) return
-        val syms = _state.value.watchlist.map { it.symbol }.filter { it.isNotBlank() }
-        if (syms.isEmpty()) return
+        val cur = _state.value
+        val allSyms = cur.watchlist.map { it.symbol }.filter { it.isNotBlank() }
+        if (allSyms.isEmpty()) return
+        val targetSyms = if (forceFresh) {
+            allSyms
+        } else {
+            allSyms.filter { sym -> (cur.watchlistWeeklyTrends[sym]?.points?.size ?: 0) < 2 }
+                .ifEmpty { return }
+        }
         weeklyTrendJob?.cancel()
         weeklyTrendJob = scope.launch {
-            val payload = JSONObject().apply {
-                put("symbols", JSONArray(syms))
-                put("fresh", forceFresh)
-            }
-            PythonBridge.call(appContext, "get_watchlist_weekly_trends", payload).onSuccess { data ->
-                val parsedMap = withContext(Dispatchers.Default) {
-                    val trObj = data.optJSONObject("trends") ?: JSONObject()
-                    val out = HashMap<String, WeeklyTrendSnap>()
-                    val keys = trObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        WeeklyTrendSnap.fromJson(trObj.optJSONObject(k))?.let { snap ->
-                            out[k] = snap
-                        }
-                    }
-                    out
+            for (batch in targetSyms.chunked(16)) {
+                if (!isActive) break
+                val payload = JSONObject().apply {
+                    put("symbols", JSONArray(batch))
+                    put("fresh", forceFresh)
                 }
-                if (parsedMap.isNotEmpty()) {
-                    _state.update { cur ->
-                        cur.copy(watchlistWeeklyTrends = cur.watchlistWeeklyTrends + parsedMap)
+                PythonBridge.call(appContext, "get_watchlist_weekly_trends", payload).onSuccess { data ->
+                    val parsedMap = withContext(Dispatchers.Default) {
+                        val trObj = data.optJSONObject("trends") ?: JSONObject()
+                        val out = HashMap<String, WeeklyTrendSnap>()
+                        val keys = trObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            WeeklyTrendSnap.fromJson(trObj.optJSONObject(k))?.let { snap ->
+                                if (snap.points.size >= 2) {
+                                    out[k] = snap
+                                }
+                            }
+                        }
+                        out
+                    }
+                    if (parsedMap.isNotEmpty()) {
+                        _state.update { latest ->
+                            latest.copy(watchlistWeeklyTrends = latest.watchlistWeeklyTrends + parsedMap)
+                        }
                     }
                 }
             }
@@ -937,6 +1000,7 @@ object WorkbenchStore {
     fun selectDebateFocusStock(symbol: String) {
         if (symbol.isBlank()) return
         val changed = symbol != _state.value.focusSymbol
+        clearFailedDebateRuns()
         _state.update {
             it.copy(
                 focusSymbol = symbol,
@@ -944,8 +1008,8 @@ object WorkbenchStore {
                 lightsOutDimmingActive = false,
             )
         }
-        refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        refreshNearStageCards(purgeFailedRuns = true)
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
     }
@@ -969,7 +1033,7 @@ object WorkbenchStore {
         // Defer news refresh strictly past the 680ms spatial glide/merge so RightNewsScreen never contends on RenderThread!
         scheduleNewsFeedRefresh(delayMs = 760L)
         refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
         if (_state.value.mixedStageActive && _state.value.spatialWidgets.any { it.bindMode == "FOLLOW_FOCUS" }) {
@@ -1041,7 +1105,7 @@ object WorkbenchStore {
         if (nextFocus != cur.focusSymbol) {
             if (_state.value.activeTopTab == SpatialTopTab.DEBATE || _state.value.workbenchOpen) {
                 refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
             }
@@ -1166,8 +1230,9 @@ object WorkbenchStore {
         val groupMap = LinkedHashMap<Pair<String, String>, LinkedHashSet<String>>()
         cur.marketBoards.forEach { b ->
             if (b.selectedSymbols.isNotEmpty()) {
-                val effAdj = if (b.chartPeriod == "intraday") "qfq" else b.chartAdjust
-                groupMap.getOrPut(b.chartPeriod to effAdj) { LinkedHashSet() }.addAll(b.selectedSymbols.take(12))
+                val fetchPeriod = backendPeriodOf(b.chartPeriod)
+                val effAdj = if (fetchPeriod == "intraday") "qfq" else b.chartAdjust
+                groupMap.getOrPut(fetchPeriod to effAdj) { LinkedHashSet() }.addAll(b.selectedSymbols.take(12))
             }
         }
 
@@ -1313,8 +1378,8 @@ object WorkbenchStore {
             if (!snap.initialized || snap.busyActionLabel != null) return@launch
             val activeBoard = snap.marketBoards.firstOrNull { it.boardId == snap.activeMarketScreenId }
                 ?: snap.marketBoards.firstOrNull()
-            val period = activeBoard?.chartPeriod ?: snap.chartPeriod
-            val adjust = activeBoard?.chartAdjust ?: snap.chartAdjust
+            val period = backendPeriodOf(activeBoard?.chartPeriod ?: snap.chartPeriod)
+            val adjust = if (period == "intraday") "qfq" else (activeBoard?.chartAdjust ?: snap.chartAdjust)
             val nowMs = System.currentTimeMillis()
             val missing = snap.watchlist
                 .map { it.symbol }
@@ -1407,7 +1472,6 @@ object WorkbenchStore {
             cur.focusSymbol.isNotBlank() -> listOf(cur.focusSymbol)
             else -> emptyList()
         }
-        if (targetSyms.isEmpty()) return
         _state.update { it.copy(loadingNews = true) }
         val payload = JSONObject().apply {
             put("symbols", JSONArray(targetSyms))
@@ -1453,7 +1517,7 @@ object WorkbenchStore {
                 lightsOutDimmingActive = false,
             )
         }
-        refreshNearStageCards(predictionId = predictionId)
+        refreshNearStageCards(predictionId = predictionId, purgeFailedRuns = false)
     }
 
     fun openNearLiveRunPopup(runId: Int? = null) {
@@ -1479,6 +1543,46 @@ object WorkbenchStore {
         if (runId > 0) {
             scope.launch {
                 PythonBridge.call(appContext, "dismiss_debate_run", JSONObject().put("run_id", runId))
+            }
+        }
+    }
+
+    /**
+     * Automatically clears failed debate runs/prompts so any previous failed run does not reappear
+     * the next time the user opens a stock's debate deck or re-enters the `推演` page.
+     */
+    fun clearFailedDebateRuns(symbol: String? = null) {
+        _state.update { cur ->
+            val activeIsFailed = cur.activeDebateRun != null &&
+                cur.activeDebateRun.status != "RUNNING" &&
+                (symbol == null || cur.activeDebateRun.symbol == symbol)
+            val nextActive = if (activeIsFailed) null else cur.activeDebateRun
+            val nextStage = cur.nearStage?.let { ns ->
+                if (symbol == null || ns.symbol == symbol) {
+                    ns.copy(failedRuns = emptyList())
+                } else ns
+            }
+            val closeFailedPopup = cur.expandedCardKey != null &&
+                cur.nearPopupMode == "LIVE_LOG" &&
+                cur.activeDebateRun?.status != "RUNNING"
+            val clearFailedBanner = cur.statusBanner?.let { b ->
+                b.contains("推演中断") || b.contains("推演失败")
+            } == true
+            cur.copy(
+                activeDebateRun = nextActive,
+                nearStage = nextStage,
+                expandedCardKey = if (closeFailedPopup) null else cur.expandedCardKey,
+                inspectingRunId = if (closeFailedPopup) null else cur.inspectingRunId,
+                statusBanner = if (clearFailedBanner) null else cur.statusBanner,
+            )
+        }
+        if (::appContext.isInitialized) {
+            scope.launch {
+                val payload = JSONObject()
+                if (!symbol.isNullOrBlank()) {
+                    payload.put("symbol", symbol)
+                }
+                PythonBridge.call(appContext, "clear_failed_debate_runs", payload)
             }
         }
     }
@@ -1520,7 +1624,7 @@ object WorkbenchStore {
                 refreshWatchlist(silent = true)
                 refreshCenterMarketPanels(onlyMissingOrStale = true)
                 refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
                 showBanner("已删除该条推演记录")
@@ -1812,11 +1916,12 @@ object WorkbenchStore {
             }
             return
         }
-        refreshNearStageCards(predictionId = predictionId)
+        refreshNearStageCards(predictionId = predictionId, purgeFailedRuns = false)
     }
 
     fun refreshNearStageCards(
         predictionId: Int? = null,
+        purgeFailedRuns: Boolean = true,
         onLoaded: ((NearStageState) -> Unit)? = null,
     ) {
         if (ENABLE_DEBATE_MOCK_PREVIEW && predictionId != null && predictionId < 0) {
@@ -1831,6 +1936,7 @@ object WorkbenchStore {
             val payload = JSONObject().apply {
                 put("symbol", sym)
                 if (predictionId != null && predictionId > 0) put("prediction_id", predictionId)
+                if (purgeFailedRuns) put("purge_failed", true)
             }
             PythonBridge.call(appContext, "get_near_stage_cards", payload).onSuccess { data ->
                 val parsedStage = withContext(Dispatchers.Default) { NearStageState.fromJson(data) }
@@ -1932,7 +2038,7 @@ object WorkbenchStore {
                         loadSettings()
                         refreshWatchlist(silent = true)
                         refreshCenterMarketPanels()
-                        refreshNearStageCards(predictionId = run.predictionId) { stage ->
+                        refreshNearStageCards(predictionId = run.predictionId, purgeFailedRuns = true) { stage ->
                             val completedVer = stage.versions.firstOrNull { it.id == run.predictionId }
                                 ?: stage.versions.firstOrNull()
                             val completedRating = completedVer?.lightsRating?.takeIf { it.isNotBlank() }
@@ -1953,8 +2059,8 @@ object WorkbenchStore {
                             } else cur
                         }
                     } else {
-                        refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+                        refreshNearStageCards(purgeFailedRuns = false)
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
                         showBanner("推演中断：${run.errorMessage}")
@@ -2142,12 +2248,50 @@ object WorkbenchStore {
                 refreshCenterMarketPanels(onlyMissingOrStale = true)
                 scheduleNewsFeedRefresh(delayMs = 150L)
                 refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
                 showBanner("已从自选移除 $targetName ($symbol)")
             }.onFailure { err ->
                 showBanner("删去自选失败：${err.message}")
+            }
+        }
+    }
+
+    fun clearWatchlist() {
+        prewarmPanelsJob?.cancel()
+        marketPanelJob?.cancel()
+        weeklyTrendJob?.cancel()
+        scope.launch {
+            PythonBridge.call(appContext, "clear_watchlist").onSuccess {
+                panelCache.clear()
+                savedWatchlistScrollPx = 0
+                _state.update { cur ->
+                    val clearedBoards = cur.marketBoards.map { b ->
+                        b.copy(
+                            selectedSymbols = emptyList(),
+                            marketPanels = emptyList(),
+                        )
+                    }
+                    syncPrimaryMirror(
+                        cur.copy(
+                            watchlist = emptyList(),
+                            watchlistWeeklyTrends = emptyMap(),
+                            portfolioSummary = PortfolioSummary(),
+                            focusSymbol = "",
+                            selectedSymbols = emptyList(),
+                            marketBoards = clearedBoards,
+                            nearStage = null,
+                            expandedCardKey = null,
+                            lightsOutDimmingActive = false,
+                            loadingMarket = false,
+                        )
+                    )
+                }
+                scheduleNewsFeedRefresh(delayMs = 80L)
+                showBanner("已清空全部自选股票")
+            }.onFailure { err ->
+                showBanner("清空自选失败：${err.message}")
             }
         }
     }
@@ -2169,7 +2313,7 @@ object WorkbenchStore {
                 _state.update { it.copy(showTradeModalSymbol = null) }
                 refreshWatchlist()
                 refreshNearStageCards()
-        if (_state.value.watchlistWeeklyTrends.size < _state.value.watchlist.size) {
+        if (!_state.value.hasAllWeeklyTrends()) {
             refreshWatchlistWeeklyTrends(forceFresh = false)
         }
                 showBanner("已记账：$symbol $tradeType ${shares.toInt()}股 @ $price")

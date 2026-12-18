@@ -1,34 +1,36 @@
 app:
   id: "7720593082961657883"
-  name: "大A下周关灯吗"
-  slogan: "把 A 股多联屏搬进混合现实空间，用多智能体博弈推演下周关键胜率与攻守区间"
-  description: |
+  name: 大A下周关灯吗
+  slogan: AI也不能确定下周涨或跌，但可以帮你建立交易规则。
+  description: |-
+    【PICO Space Program 参赛作品】
+
     **大A下周关灯吗** 是一款专为 PICO OS 6 打造的空间金融看盘与多智能体策略推演应用，将传统桌面多屏交易台升级为无边界的混合现实（MR）三维投研空间。
 
     - **空间多联屏看盘（Shared Space）**：默认展开左自选列表、中主行情图表、右公告与 7×24 电报资讯三联屏；支持开启单列或双列多股纵向同屏对比，叠加周度推演压力位与支撑位虚线。
-    - **沉浸式 3D 趋势星座（Full Space）**：一键切入全空间暗场模式，自选股化身交错悬浮的 3D 周走势空间卡片，涨跌强弱与预测区间一目了然。
+    - **沉浸式 3D 趋势（Full Space）**：一键切入全空间暗场模式，自选股化身交错悬浮的 3D 周走势空间卡片，涨跌强弱与预测区间一目了然。
     - **多智能体五阶段博弈推演**：围绕数据采集、多空立论、压力测试、终裁与执行结论五个阶段，量化输出预测区间、压力位/支撑位、数学期望 E[R]、盈亏不对称赔率比与支柱压测存活率。
-    - **免捏合隔空挥拂 3D 卡片**：近景悬浮历史推演与新建卡片，支持自然舒展手掌于胸前舒适区左右轻拂切换周度版本、食指轻触调阅详情，亦支持手柄射线点击。适合个人投资者周末复盘、多标的对比与下周攻守计划制定。
   tags:
     - vibelab_server_vibe_app_tag_productivity
   category: application
-  icon: assets/icon.jpg
-  landscape: assets/landscape.png
+  icon: uri:tos-cn-i-1f2op84boi/6ec7051e-62b5-4d66-aa9a-212348721ec5.jpg
+  landscape: uri:tos-cn-i-1f2op84boi/61fa987a-1367-47e0-816f-401f43634675.jpg
   detail_images:
-    - assets/detail-1.png
-    - assets/detail-2.png
-    - assets/detail-3.png
-    - assets/detail-4.png
-  videos: []
-
+    - uri:tos-cn-i-1f2op84boi/bcfa7375-57bb-452c-a297-bfe5bab06144.png
+    - uri:tos-cn-i-1f2op84boi/456a6438-7637-4e55-84dd-f7d74461e669.png
+    - uri:tos-cn-i-1f2op84boi/bf6c596a-1507-49b7-93b5-25eb5769c43a.png
+  videos:
+    - file: uri:tos-cn-i-1f2op84boi/a9166aab-1084-47be-98a1-41badbbeaa13.mp4
+      cover: uri:tos-cn-i-1f2op84boi/2160214b-908c-4987-ac03-00a5fdf2a808.png
 version:
-  name: "V1.0.0"
-  notes: |
-    1. 新增混合现实三联屏与双列多股纵向同屏看盘空间，支持分时/日/周/月 K 线与压力支撑位联动；
-    2. 新增 Full Space 沉浸式 3D 悬浮自选股周趋势阵列，支持 82% 暗场聚焦；
-    3. 新增多智能体五步推演报告与近景免捏合隔空挥拂 3D 历史卡片；
-    4. 支持自定义大模型 API 与交易费率空间设置。
-
+  name: V1.0.1
+  notes: |-
+    1. 推演研报升级为桌面级无框极简杂志排版（采集先验锚、全景立论、压力测试、三态终裁、核心结论全阶段统一）；
+    2. 全空间（Full Space）自选股 3D 曲面卡片升级 L1/L2/L3 多样式切换，支持最高 99 只自选股并发实时周趋势；
+    3. 内置 39 只代表性 A 股自选与 13 份完整五阶段推演卷宗开箱即用，新增左侧自选栏一键清空功能；
+    4. 优化空间顶栏导航、图表分时 1/5 日周期切换与近场手势关闭按钮交互体验。
+  contact_email: 625813894@qq.com
+  review_notes: ""
 build:
   repo_url: https://github.com/Aenua/is-ashare-lights-out-nextweek-xr
   repo_visibility: public
