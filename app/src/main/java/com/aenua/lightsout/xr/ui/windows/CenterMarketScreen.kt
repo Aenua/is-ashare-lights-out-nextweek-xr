@@ -59,6 +59,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1518,13 +1522,12 @@ fun CenterMarketScreen() {
             runCatching { navigator.closeStage() }
         }
     }
-    DisposableEffect(activity, shell.activeTopTab == SpatialTopTab.DEBATE) {
+    DisposableEffect(activity) {
+        // 宿主窗口是系统默认的 2560×1440 空白 2D 窗口，所有可交互内容都在独立的悬浮面板窗口里。
+        // 若它可触摸，眼手交互（注视 + 捏合）会把捏合发给它而不是前方的看板（实测 3 个看板时第一个看板的「＋」被拦截）。
+        // 与推演页一致：始终仅设置 FLAG_NOT_TOUCHABLE（不动 FLAG_NOT_FOCUSABLE），各悬浮面板触控不受影响。
         val hostWin = activity?.window
-        if (shell.activeTopTab == SpatialTopTab.DEBATE) {
-            hostWin?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-        } else {
-            hostWin?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-        }
+        hostWin?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         onDispose {
             hostWin?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         }
@@ -3066,11 +3069,17 @@ private fun MarketBoardCard(
             // or cancels child clicks/drags mid-gesture; activate cleanly after all pointers lift!
             .pointerInput(board.boardId) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    val boardDown = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                    // 子控件已在按下时处理（如「＋」按下即新增看板）则不再激活本看板，避免抢走新看板焦点
+                    val consumedByChild = boardDown.isConsumed
+                    // 记录按下时的激活看板；若本次手势内已有其他操作（如「＋」新增看板）改变了激活看板，
+                    // 抬手后不再把焦点抢回当前看板。
+                    val activeAtDown = WorkbenchStore.state.value.activeMarketScreenId
                     do {
                         val ev = awaitPointerEvent(PointerEventPass.Final)
                     } while (ev.changes.any { it.pressed })
-                    if (latestHasMultiple && !latestIsActive) {
+                    val activeNow = WorkbenchStore.state.value.activeMarketScreenId
+                    if (latestHasMultiple && !latestIsActive && !consumedByChild && activeNow == activeAtDown) {
                         WorkbenchStore.setActiveMarketScreen(board.boardId)
                     }
                 }
@@ -3091,11 +3100,11 @@ private fun MarketBoardCard(
                     isScreenActive = isBoardActive,
                     onActivateScreen = { WorkbenchStore.setActiveMarketScreen(board.boardId) },
                     onToggleIndices = { WorkbenchStore.toggleIndicesExpanded(board.boardId) },
-                    showAddBoardButton = isFirstBoard,
+                    showAddBoardButton = true,
                     canAddBoard = canAddBoard,
                     onAddBoard = {
                         if (canAddBoard) {
-                            WorkbenchStore.addMarketBoard()
+                            WorkbenchStore.addMarketBoard(afterBoardId = board.boardId)
                         } else {
                             WorkbenchStore.showBanner("最多同时开启 5 个行情看板")
                         }
@@ -3828,15 +3837,16 @@ private fun OriginalWindowTopBar(
             }
 
             if (showAddBoardButton) {
+                val latestOnAddBoard by rememberUpdatedState(onAddBoard)
                 Box(
                     modifier = Modifier
                         .size(46.dp)
                         .graphicsLayer { alpha = if (canAddBoard) 1f else 0.36f }
                         .clip(CircleShape)
                         .subtleSpatialHover(enabled = canAddBoard, scaleOnHover = 1.07f)
-                        .clickable(onClick = onAddBoard)
+                        .clickable(onClick = latestOnAddBoard)
                         .semantics {
-                            contentDescription = if (canAddBoard) "新增居中行情看板" else "已达 5 个行情看板上限"
+                            contentDescription = if (canAddBoard) "新增行情看板" else "已达 5 个行情看板上限"
                         },
                     contentAlignment = Alignment.Center,
                 ) {

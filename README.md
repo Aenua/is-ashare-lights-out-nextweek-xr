@@ -6,7 +6,7 @@
 
 **《大A下周关灯吗》** 是一款专为 **PICO OS 6** 原生构建的混合现实（MR）空间金融看盘与多智能体反事实策略推演工作台。它将传统受限于物理显示器的多屏交易台升级为 **Shared Space（共享空间多联屏看盘）** 与 **Full Space（全空间 90Hz 3D 曲面趋势星座 + 免捏合隔空手势推演）** 双模态协同的三维投研座舱，并在 APK 内部自包含内嵌了 **45 源金融数据采集引擎** 与 **`StressTest-Bayesian-V3` 五阶段波普尔证伪 + 贝叶斯三态赔率树终裁引擎**。
 
-- **AI Agent 架构与真机合成器实证规范**：详见根目录 [SKILL.md](SKILL.md) 及 [skills/](skills/) 目录下的 **5 篇 PICO OS 6 空间渲染与 90Hz 性能优化专项 Skill**。
+- **AI Agent 架构与真机合成器实证规范**：详见根目录 [SKILL.md](SKILL.md) 及 [skills/](skills/) 目录下的 **7 篇 PICO OS 6 空间渲染、输入路由与 90Hz 性能优化专项 Skill**。
 
 ---
 
@@ -35,7 +35,7 @@
 | **2. Full Space 90Hz ECS 曲面星座与暗场沉浸舞台** | • 90Hz `SceneEvents.Update` 物理主循环 + `HmdProvider` 6DoF 位姿解算，将 3D 舞台 0.0mm 误差锚定至主看板空间平面（`CockpitSpatialAnchorBridge.kt`）<br>• `SortAsUIElementComponent(distanceBias = -10f)` 实现仅压暗现实背景 `82%` 而保持前景空间 UI 锐利高亮的沉浸穹顶<br>• 最高支持 **99 张** 3D 曲面环绕自选股空间卡片与 `L1 / L2 / L3` 布局实时切换 | • `app/src/main/java/com/aenua/lightsout/xr/ui/stage/FullSpaceDebateStageScreen.kt`<br>• `app/src/main/java/com/aenua/lightsout/xr/anchor/CockpitSpatialAnchorBridge.kt`<br>• `app/src/main/java/com/aenua/lightsout/xr/ui/stage/SpatialDebateCarouselScreen.kt` |
 | **3. 免捏合手部追踪人体工学交互（6DoF Hand Tracking）** | • 针对长时间投研阅读疲劳痛点，基于 `HandProvider` 26 关节 6DoF 数据自研**开掌悬空轻拂（Open-Hand Air Flick）脉冲离合器状态机**，彻底消除传统 1:1 跟随在回手复位时的反向带回误触<br>• 自研中心焦点卡 **3D 线框包围盒 + 食指指尖光点 + 毫米级下压行程触发器**，并配备防射线拦截与瞬发下压关闭胶囊 | • `app/src/main/java/com/aenua/lightsout/xr/ui/stage/OpenHandAirFlickGesture.kt`<br>• `app/src/main/java/com/aenua/lightsout/xr/ui/stage/NearGroundDebatePanels.kt` |
 | **4. 嵌入式 45 源金融底座与 `StressTest-Bayesian-V3` 多智能体引擎** | • 通过 **Chaquopy (`Python 3.12`)** 将完整异步金融与多智能体推理内核封入 APK，零外部业务服务器依赖<br>• **去戏剧化波普尔证伪拓扑**：废除强行五五开站队的多空吵架，升级为 `1 采集`（45 源无损底稿 + Python `<1ms` 历史滚动窗口贝叶斯基准率锚）→ `2 全景立论`（4 根带可证伪前提的承重支柱，物理隔离个人持仓）→ `3 压力测试`（无上限深度推理 + 按需联网反证 `[V1..Vk]` 逐项核验存活率）→ `4 三态终裁`（连续无断层三态情景树精算 `E[R]` 与赔率比）→ `5 结论与 T+1 纪律映射`<br>• 配套 **周中支柱健康度快检** 与 **周末多分类 Brier 校准分实证复盘**，以无框极简杂志版式空间研报呈现 | • `app/src/main/python/src/xr_bridge.py`<br>• `app/src/main/python/src/data/market_intel.py`<br>• `app/src/main/python/src/debate/engine.py`<br>• `app/src/main/python/src/debate/verifiers.py`<br>• `app/src/main/python/src/tracking/midweek.py`<br>• `app/src/main/python/src/tracking/review.py`<br>• `app/src/main/java/com/aenua/lightsout/xr/ui/stage/OnlinePredictionReportPanel.kt` |
-| **5. Agentic Workflow 与真机实证 Skill 工程体系** | • 全流程采用 AI Agentic Workflow（结合 `pico-cli`、`pico-dev-knowledge` 知识图谱 MCP、真机 `PXR-HWUI / SPR-Page / PxrMetric` 合成器取证与自动化构建发布校验）开发<br>• 将空间多窗零闪烁分合、离屏替身纵向扩容、90FPS GPU 缓存等底层经验提炼为 **5 篇可复用的 PICO OS 6 专项 `SKILL.md`** | • [SKILL.md](SKILL.md)<br>• [skills/pico-os6-rendering-pipeline/SKILL.md](skills/pico-os6-rendering-pipeline/SKILL.md)<br>• [skills/pico-multi-board-split-merge/SKILL.md](skills/pico-multi-board-split-merge/SKILL.md)<br>• [skills/pico-stunt-double-vertical-resize/SKILL.md](skills/pico-stunt-double-vertical-resize/SKILL.md)<br>• [skills/pico-compose-90fps-gpu-caching/SKILL.md](skills/pico-compose-90fps-gpu-caching/SKILL.md)<br>• [skills/pico-compositor-forensics-playbook/SKILL.md](skills/pico-compositor-forensics-playbook/SKILL.md) |
+| **5. Agentic Workflow 与真机实证 Skill 工程体系** | • 全流程采用 AI Agentic Workflow（结合 `pico-cli`、`pico-dev-knowledge` 知识图谱 MCP、真机 `PXR-HWUI / SPR-Page / PxrMetric` 合成器取证与自动化构建发布校验）开发<br>• 将空间多窗零闪烁分合、离屏替身纵向扩容、90FPS GPU 缓存等底层经验提炼为 **7 篇可复用的 PICO OS 6 专项 `SKILL.md`** | • [SKILL.md](SKILL.md)<br>• [skills/pico-os6-rendering-pipeline/SKILL.md](skills/pico-os6-rendering-pipeline/SKILL.md)<br>• [skills/pico-multi-board-split-merge/SKILL.md](skills/pico-multi-board-split-merge/SKILL.md)<br>• [skills/pico-stunt-double-vertical-resize/SKILL.md](skills/pico-stunt-double-vertical-resize/SKILL.md)<br>• [skills/pico-compose-90fps-gpu-caching/SKILL.md](skills/pico-compose-90fps-gpu-caching/SKILL.md)<br>• [skills/pico-compositor-forensics-playbook/SKILL.md](skills/pico-compositor-forensics-playbook/SKILL.md)<br>• [skills/pico-spatial-input-routing/SKILL.md](skills/pico-spatial-input-routing/SKILL.md)<br>• [skills/pico-fullspace-many-panels-performance/SKILL.md](skills/pico-fullspace-many-panels-performance/SKILL.md) |
 
 ---
 
@@ -64,7 +64,7 @@ is-ashare-lights-out-nextweek-xr/
 │           ├── src/                     # 内嵌 Python 金融采集、StressTest-Bayesian-V3 引擎、快检与复盘内核
 │           └── (httpx, anyio, h11...)   # 离线内嵌纯 Python 网络与 TLS 依赖包（保障云端零外部 Python 环境编译）
 ├── gradle/                              # Gradle 8.13 Wrapper 与 Version Catalog (libs.versions.toml)
-├── skills/                              # 5 篇经 PICO OS 6 真机验证的空间渲染与合成器优化 Skill
+├── skills/                              # 7 篇经 PICO OS 6 真机验证的空间渲染、输入路由与性能优化 Skill
 ├── SKILL.md                             # AI Agent 架构导航与工程硬约束总纲
 └── vibelab.yaml                         # PICO Vibe Lab 发布清单配置
 ```

@@ -145,6 +145,9 @@ object WorkbenchStore {
     val state: StateFlow<WorkbenchUiState> = _state.asStateFlow()
 
     private var debatePollJob: Job? = null
+    private var lastBoardAddAtMs: Long = 0L
+    private const val BOARD_ADD_GUARD_MS = 1_500L
+    private const val BOARD_CLOSE_AFTER_ADD_GUARD_MS = 1_000L
     private var widgetRefreshJob: Job? = null
     private var quoteTickerJob: Job? = null
     private var weeklyTrendJob: Job? = null
@@ -662,8 +665,14 @@ object WorkbenchStore {
         _state.update { it.copy(activeMarketScreenId = boardId) }
     }
 
-    fun addMarketBoard() {
+    /**
+     * 新增行情看板：`afterBoardId` 不为空时插入到该看板右侧（每个看板自己的「＋」），否则追加到最右侧。
+     */
+    fun addMarketBoard(afterBoardId: String? = null) {
         val cur = _state.value
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        // 新看板滑入时可能恰好出现在捏合射线下：新增后短时间内忽略再次新增，避免一次捏合连加两个
+        if (nowMs - lastBoardAddAtMs < BOARD_ADD_GUARD_MS) return
         if (!cur.canAddMarketScreen()) return
         prewarmPanelsJob?.cancel()
         val usedSlots = cur.marketBoards.map { it.colorSlot }.toSet()
@@ -681,17 +690,26 @@ object WorkbenchStore {
             indicesExpanded = false,
         )
         _state.update {
+            val anchorIdx = afterBoardId?.let { aid -> it.marketBoards.indexOfFirst { b -> b.boardId == aid } } ?: -1
+            val nextBoards = if (anchorIdx >= 0) {
+                it.marketBoards.toMutableList().apply { add(anchorIdx + 1, newBoard) }
+            } else {
+                it.marketBoards + newBoard
+            }
             it.copy(
-                marketBoards = it.marketBoards + newBoard,
+                marketBoards = nextBoards,
                 activeMarketScreenId = newBoardId,
             )
         }
+        lastBoardAddAtMs = nowMs
         // Defer background prewarm to genuine idle window so adding boards stays 100% locked at 90fps with zero GIL/CPU contention
         scheduleWatchlistPanelsPrewarm(initialDelayMs = 4200L)
     }
 
     fun closeMarketBoard(boardId: String) {
         val cur = _state.value
+        // 同一次捏合在新看板滑入时可能落到新看板的「✕」上：新增后短时间内忽略关闭，避免刚加就被关掉
+        if (android.os.SystemClock.uptimeMillis() - lastBoardAddAtMs < BOARD_CLOSE_AFTER_ADD_GUARD_MS) return
         if (cur.marketBoards.size <= 1) return
         prewarmPanelsJob?.cancel()
         val closedIdx = cur.marketBoards.indexOfFirst { it.boardId == boardId }

@@ -16,11 +16,11 @@ description: >-
   1. **`自选`（Shared Space 多联屏投研工作台）**：默认展开左自选列表（`LeftWatchlistWindow`）、中主行情看板（`CenterMarketWindow`，支持 `1 ↔ 2 ↔ 5` 零 Resize 内弧分合与多股纵向同屏扩容）及右公告与 `7×24` 电报资讯窗（`RightNewsWindow`）。
   2. **`推演`（Full Space 90Hz 沉浸式 3D 曲面星座与近景手势舞台）**：切入 `82%` VST 柔和压暗穹顶，将最多 `99` 只自选股排布为 3D 曲面周趋势空间卡片阵列（支持 `L1 经典全景 / L2 极简大字 / L3 双排灵动` 样式切换），并在近景展开支持**免捏合开掌悬空轻拂（Open-Hand Air Flick）+ 食指入盒下压触发**的 3D 推演扑克卡与无框极简杂志版式深度研报（`OnlinePredictionReportPanel.kt`）。
 
-在设计、修改、动画编排或排查任何 PICO OS 6 `Augment` / `SpatialWindow` / `Stage` 界面前，请按任务类型加载 `skills/` 目录下的 **5 个专项真机实证 Skill**：
+在设计、修改、动画编排或排查任何 PICO OS 6 `Augment` / `SpatialWindow` / `Stage` 界面前，请按任务类型加载 `skills/` 目录下的 **7 个专项真机实证 Skill**：
 
 ---
 
-## 一、`skills/` 五大 PICO OS 6 真机实证 Skill 路由表
+## 一、`skills/` 七大 PICO OS 6 真机实证 Skill 路由表
 
 | 序号 | Skill 目录与入口文件 | 核心解决的问题与必读时机 |
 | :---: | :--- | :--- |
@@ -29,6 +29,8 @@ description: >-
 | **3** | **[pico-stunt-double-vertical-resize](skills/pico-stunt-double-vertical-resize/SKILL.md)**<br>*离屏替身乒乓纵向扩容与异高双翼过渡* | 实现看板增删股票时高度 `820 → 1135 → 1450 → 1768.dp` 的零抽搐平滑生长与收缩：`0..2` 股 `820.dp` 等高设计、`onSizeChanged` 实测像素 + 7 帧 Vulkan 提交双屏障、跨壳共享 `BoardModeChoreographer` 单写者契约、空闲期归位原生 `CaptionBar`，以及高翼在前（`16.4.dp > 15.2.dp`）遮挡准则。 |
 | **4** | **[pico-compose-90fps-gpu-caching](skills/pico-compose-90fps-gpu-caching/SKILL.md)**<br>*Compose 槽位字节码稳定与 90Hz GPU 纹理缓存* | 攻克 Kotlin 2.0 `key(slot.instanceKey)` 内条件内联 Lambda 触发非对称 `startReplaceGroup` 重建 `SpatialWindow` 的编译器陷阱；通过绘制期 `Outline.Rounded` 动态圆角裁剪 + 恒定边界 `CompositingStrategy.Offscreen` `VkImage` 预烘焙 + 刚体平移静态图层单例，使多股满高度分合稳定锁定 **90 / 90 FPS**。 |
 | **5** | **[pico-compositor-forensics-playbook](skills/pico-compositor-forensics-playbook/SKILL.md)**<br>*真机合成器日志与 VST 截图取证排查手册* | 汇总 `PXR-HWUI`、`SPR-Page`、`WorldSpaceNative`、`SPR-ClientJankMetrics`、`PxrMetric` 日志判读标准，以及使用 `pico-cli` 进行真机空间画面与帧率验证的标准闭环。 |
+| **6** | **[pico-spatial-input-routing](skills/pico-spatial-input-routing/SKILL.md)**<br>*眼手交互、重复投递与新窗误触* | 手势射线能点但**眼手交互点不动**（宿主 2560×1440 空白窗口拦截捏合）、一次捏合触发两次、新窗口滑入接住同一次捏合、父容器「抬手激活」抢回焦点；附逐窗口只读日志取证方法。 |
+| **7** | **[pico-fullspace-many-panels-performance](skills/pico-fullspace-many-panels-performance/SKILL.md)**<br>*Full Space 数十张空间卡片的 90Hz 性能与低耗动效* | 39～99 张 `AttachmentPanel` 卡片场景：正确指标（`Choreographer Skipped` 而非 `PxrMetric`）、高频状态就地读取、稳定参数跳过重组、`drawWithCache`、静止卡片零写入、分批挂载，以及入场波浪 / 点选轻弹 / 价格闪烁等事件驱动动效。 |
 
 ---
 
@@ -37,7 +39,7 @@ description: >-
 1. **纯正 SpatialUI 组件规范**：所有 2D/空间界面统一使用 `com.pico.spatial.ui.*` 并在容器根节点包裹 `PicoTheme { ... }`，**零引入 `androidx.compose.material*` 依赖**。
 2. **外宽恒定与重叠窗口二值化 Alpha**：任何可见 `Augment`（`windowAlpha > 0f`）严禁动态改外框像素尺寸；重叠窗口外层 Alpha 严格二值化（`1.0f` 或休眠态 `0.0f`），杜绝深度缓冲擦穿 VST。
 3. **Full Space 空间输入与手势防回带**：
-   - `SpatialStubActivity` 的宿主空 2D `Window` 保持 `FLAG_NOT_TOUCHABLE`，防止拦截空间顶栏与近场手势射线；
+   - `SpatialStubActivity` 与 Shared Space 主 Activity 的宿主空 2D `Window` **始终**保持 `FLAG_NOT_TOUCHABLE`，防止拦截空间顶栏、看板按钮与近场手势（眼手交互尤其容易被其拦截，见 Skill 6）；
    - 近景 3D 推演卡片坚持使用 `OpenHandAirFlickGesture.kt` 的**免捏合开掌悬空轻拂脉冲离合器 + 食指入盒下压状态机**，严禁改为 1:1 持续手部位置跟随，避免回手复位时反向带回卡片。
 4. **Chaquopy 零宿主依赖云端构建契约**：
    - `app/src/main/python/` 下已内嵌 8 个纯 Python 运行时依赖包（`anyio`、`certifi`、`dotenv`、`h11`、`httpcore`、`httpx`、`idna`、`typing_extensions.py`），切勿在 `app/build.gradle.kts` 中添加需要宿主 Python 的 `pip { install(...) }`，且提交前确保无残留 `__pycache__`。
