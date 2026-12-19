@@ -111,3 +111,21 @@ fun closeMarketBoard(id: String) {
 3. **业务层日志**：在新增 / 关闭 / 激活入口打印调用来源与当时数量，确认是「没收到」「收到两次」还是「收到后被撤销」。
 4. **无障碍语义驱动回归**：`pico-cli interact query/act` 可按 `contentDescription` 点击按钮，验证业务逻辑（它绕过命中测试，不能证明眼手交互可用）。
 5. 修复后**删除全部临时日志**再提交。
+
+---
+## 附录：适用范围、代码锚点与验证清单
+
+### 不适用场景
+- 视觉类问题（闪屏、拉伸、掉帧）→ 见 `../pico-compositor-forensics-playbook/SKILL.md`。
+- 近场手部追踪手势（开掌轻拂、食指下压）本身的状态机设计 → 见 `app/src/main/java/com/aenua/lightsout/xr/ui/stage/OpenHandAirFlickGesture.kt`。
+
+### 代码锚点（由 `scripts/check_skill_anchors.py` 自动核对）
+- `app/src/main/java/com/aenua/lightsout/xr/ui/windows/CenterMarketScreen.kt` → `FLAG_NOT_TOUCHABLE`, `consumedByChild`, `activeAtDown`, `showAddBoardButton`, `latestOnAddBoard`
+- `app/src/main/java/com/aenua/lightsout/xr/state/WorkbenchStore.kt` → `BOARD_ADD_GUARD_MS`, `BOARD_CLOSE_AFTER_ADD_GUARD_MS`, `lastBoardAddAtMs`, `addMarketBoard`, `closeMarketBoard`
+- `app/src/main/java/com/aenua/lightsout/xr/ui/stage/FullSpaceDebateStageScreen.kt` → `FLAG_NOT_TOUCHABLE`, `triggerOnPressDown`
+
+### 验证清单
+- [ ] 每个可交互面板分别用**眼手交互**与**手势射线**各点 3 次，均命中。
+- [ ] 连续快速捏合 `＋`：每次只新增一个窗口；新窗口不会被同一次捏合关闭。
+- [ ] 子按钮操作后，焦点停留在操作结果对应的窗口上。
+- [ ] 临时输入诊断日志（如 `LO_WIN`）在提交前全部删除。

@@ -100,3 +100,19 @@ val nearCardPanelStyle = remember {
     AttachmentPanelStyle(backgroundMaterial = Material.None, cornerRadius = DESKTOP_CARD_RADIUS)
 }
 ```
+
+---
+## 附录：适用范围、代码锚点与验证清单
+
+### 不适用场景
+- Shared Space 窗口缩放、分合的合成器问题 → 见 `../pico-os6-rendering-pipeline/SKILL.md`、`../pico-compose-90fps-gpu-caching/SKILL.md`。
+
+### 代码锚点（由 `scripts/check_skill_anchors.py` 自动核对）
+- `app/src/main/java/com/aenua/lightsout/xr/ui/stage/FullSpaceDebateStageScreen.kt` → `watchlistSlotNeedsApply`, `watchlistSlotRevealAtSec`, `lastPopSlotKey`, `latestSelectStock`, `nearCardPanelStyle`, `priceFlash`, `drawWithCache`, `RefinedWeeklyCurveCanvas`, `allocatedWatchlistSlots`
+- `app/src/main/java/com/aenua/lightsout/xr/ui/stage/SpatialDebateCarouselScreen.kt` → `DESKTOP_CARD_RADIUS`
+
+### 验证清单
+- [ ] 进入页面、转头浏览、翻卡、推演进行中四个场景下，`logcat` 无 `Choreographer: Skipped` 大段跳帧。
+- [ ] 静止观看时卡片不再每帧写入变换（无常驻浮动类动画）。
+- [ ] 推演进行中的进度刷新只重组对应那张卡片。
+- [ ] 卡片面板裁切圆角与卡片自身圆角一致，四角描边完整。
