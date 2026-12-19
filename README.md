@@ -13,19 +13,7 @@
 
 ---
 
-## 一、界面一览
-
-| Shared Space 三联屏投研座舱 | 多看板切线内弧同屏 |
-| :---: | :---: |
-| ![左自选 + 中主看板 + 右资讯三联屏](docs/images/shared-space-cockpit.jpg) | ![三块行情看板沿内弧排布](docs/images/multi-board-office.jpg) |
-| **单看板多股纵向同屏** | **品牌海报** |
-| ![单看板内多只股票纵向叠加](docs/images/multi-stock-night.jpg) | ![大A下周关灯吗](docs/images/poster.jpg) |
-
-> 说明：以上为提交至 PICO Vibe Lab 的宣传详情图，应用界面为真机截图，现实背景为场景合成。
-
----
-
-## 二、3 分钟体验路径（无需任何 API Key）
+## 一、3 分钟体验路径（无需任何 API Key）
 
 应用内置真实预置数据种子（[`server_predictions_seed.json`](app/src/main/python/src/data/server_predictions_seed.json)），开箱即可体验全部核心空间交互。建议按下表顺序操作：
 
@@ -45,7 +33,7 @@
 
 ---
 
-## 三、系统架构
+## 二、系统架构
 
 ```mermaid
 flowchart LR
@@ -74,7 +62,7 @@ flowchart LR
 
 ---
 
-## 四、核心创新与源码举证映射表（Architecture & Code Evidence Map）
+## 三、核心创新与源码举证映射表（Architecture & Code Evidence Map）
 
 | 评审维度 | 核心工程实现 | 仓库内可核验源码路径 |
 | :--- | :--- | :--- |
@@ -86,7 +74,7 @@ flowchart LR
 
 ---
 
-## 五、真机验证记录（PICO 头显，Debug 包）
+## 四、真机验证记录（PICO 头显，Debug 包）
 
 | 场景 | 方法 | 结果 |
 | :--- | :--- | :--- |
@@ -98,7 +86,7 @@ flowchart LR
 
 ---
 
-## 六、隐私与网络
+## 五、隐私与网络
 
 - **API Key 只保存在头显本地**：写入应用私有目录下的 SQLite（`files/lights_out_data/app.db`），界面回显时打码为 `前4位****后4位`；仅在调用对应模型时发送给**你配置的模型服务地址**（或你填写的代理）。
 - **公开推演快照同步**：首启与增量同步时从 `stop-dreaming.com/lights` 拉取公开推演卷宗，**不上传** API Key、自选或持仓。
@@ -107,16 +95,16 @@ flowchart LR
 
 ---
 
-## 七、已知限制
+## 六、已知限制
 
-- 国内网络使用 Gemini / ChatGPT / Claude 需配置 HTTP 代理（见第二节）；DeepSeek、Qwen、Kimi、GLM、Doubao 可直连。
+- 国内网络使用 Gemini / ChatGPT / Claude 需配置 HTTP 代理（见第一节）；DeepSeek、Qwen、Kimi、GLM、Doubao 可直连。
 - 行情看板最多 5 块；推演页最多 99 张卡片（超过 20 张时环绕用户排布）。
 - 新增看板后约 1.5 s 内不响应再次新增、1 s 内不响应关闭（防止一次捏合误触，见 [Skill 6](skills/pico-spatial-input-routing/SKILL.md)）。
-- 推演结果依赖所选模型与当期数据质量，不保证准确（见第十节免责声明）。
+- 推演结果依赖所选模型与当期数据质量，不保证准确（见第九节免责声明）。
 
 ---
 
-## 八、工程目录结构（Repository Layout）
+## 七、工程目录结构（Repository Layout）
 
 ```text
 is-ashare-lights-out-nextweek-xr/
@@ -141,7 +129,7 @@ is-ashare-lights-out-nextweek-xr/
 │       └── python/
 │           ├── src/                     # 内嵌 Python：数据采集、StressTest-Bayesian-V3、快检与复盘、多模型客户端
 │           └── (httpx, anyio, h11...)   # 离线内嵌的第三方纯 Python 依赖（见 THIRD_PARTY_NOTICES.md）
-├── docs/images/                         # README 配图（Vibe Lab 宣传图）
+├── docs/images/                         # README 配图（Vibe Lab 海报）
 ├── gradle/                              # Gradle Wrapper 与 Version Catalog（libs.versions.toml）
 ├── scripts/check_skill_anchors.py       # 核对 Skill 引用的源码文件与标识符
 ├── skills/                              # 9 篇经 PICO OS 6 真机验证的专项 Skill
@@ -153,7 +141,7 @@ is-ashare-lights-out-nextweek-xr/
 
 ---
 
-## 九、本地构建与真机 / 模拟器运行（Build & Run）
+## 八、本地构建与真机 / 模拟器运行（Build & Run）
 
 ### 1. 环境要求
 - **JDK**：JDK 17（编译目标 `JavaVersion.VERSION_11` / `jvmTarget = "11"`）
@@ -185,7 +173,7 @@ python scripts/check_skill_anchors.py   # 校验 Skill 中引用的源码路径�
 
 ---
 
-## 十、许可证与免责声明（License & Disclaimer）
+## 九、许可证与免责声明（License & Disclaimer）
 
 - 本项目源码以 [Apache License 2.0](LICENSE) 开源；`app/src/main/python/` 下内嵌的第三方依赖保留其各自许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 本应用提供的行情汇总、历史统计基准率、多智能体立论压测、概率分布及价格区间推演仅供个人投研学习、逻辑压力测试与纪律复盘参考，**不构成任何证券投资建议或收益承诺**。股市有风险，投资需谨慎。
