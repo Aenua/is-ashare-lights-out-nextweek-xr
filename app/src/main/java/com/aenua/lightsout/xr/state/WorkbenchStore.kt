@@ -2597,7 +2597,11 @@ object WorkbenchStore {
         scope.launch {
             _state.update { it.copy(verifyingSettings = true, settingsVerifyError = null) }
             val mClean = unifiedModel.trim().ifEmpty { spec.unifiedModels().firstOrNull()?.id ?: "" }
-            val baseClean = baseUrl.trim().ifEmpty { spec.defaultBaseUrl }
+            val baseClean = baseUrl.replace(Regex("\\s"), "").ifEmpty { spec.defaultBaseUrl }
+            val keyClean = apiKey.replace(Regex("\\s"), "")
+            val proxyClean = proxy.replace(Regex("\\s"), "").let { p ->
+                if (p.isNotEmpty() && !p.contains("://")) "http://$p" else p
+            }
 
             val curCloud = _state.value.cloudAccount
             val curActivePid = curCloud.resolvedProvider
@@ -2609,10 +2613,10 @@ object WorkbenchStore {
                 put(spec.reasoningModelField, mClean)
                 put(spec.fastModelField, mClean)
                 put(spec.baseUrlField, baseClean)
-                put(spec.proxyField, proxy.trim())
+                put(spec.proxyField, proxyClean)
                 put(spec.enableSearchField, if (enableSearch) "true" else "false")
-                if (apiKey.isNotBlank()) {
-                    put(spec.apiKeyField, apiKey.trim())
+                if (keyClean.isNotEmpty()) {
+                    put(spec.apiKeyField, keyClean)
                 }
                 if (shouldActivateAsPrimary) {
                     put("compute_mode", "byok")

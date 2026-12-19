@@ -8,6 +8,7 @@ import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -297,6 +299,19 @@ private class FullSpaceDebateSceneHolder {
     val watchlistSlotPosInit = BooleanArray(MAX_WATCHLIST_SLOTS)
     val watchlistSlotScale = FloatArray(MAX_WATCHLIST_SLOTS) { 1f }
     val watchlistSlotDragOffset = Array(MAX_WATCHLIST_SLOTS) { Vector3.ZERO }
+
+    // 性能：记录每张卡片最近一次实际写入引擎的变换，卡片静止到位后不再每帧重复写入
+    val watchlistSlotAppliedX = FloatArray(MAX_WATCHLIST_SLOTS)
+    val watchlistSlotAppliedY = FloatArray(MAX_WATCHLIST_SLOTS)
+    val watchlistSlotAppliedZ = FloatArray(MAX_WATCHLIST_SLOTS)
+    val watchlistSlotAppliedAngle = FloatArray(MAX_WATCHLIST_SLOTS)
+    val watchlistSlotAppliedPitch = FloatArray(MAX_WATCHLIST_SLOTS)
+    val watchlistSlotAppliedScale = FloatArray(MAX_WATCHLIST_SLOTS)
+    val watchlistSlotNeedsApply = BooleanArray(MAX_WATCHLIST_SLOTS) { true }
+
+    // 低耗动效：入场波浪（从正前方向两侧依次浮现）与点选轻弹，均为一次性，到位后零开销
+    val watchlistSlotRevealAtSec = FloatArray(MAX_WATCHLIST_SLOTS)
+    var lastPopSlotKey: String? = null
     var allocatedWatchlistSlotsCount: Int = 9
     var cachedWatchlistLayoutKey: WatchlistLayoutCacheKey? = null
     var cachedWatchlistPoses: Array<WatchlistSlotTargetPose> = emptyArray()
@@ -515,8 +530,10 @@ private class FullSpaceDebateSceneHolder {
             watchlistSlotPanelAttached[i] = false
             watchlistSlotInScene[i] = false
             watchlistSlotPosInit[i] = false
+            watchlistSlotNeedsApply[i] = true
             watchlistSlotDragOffset[i] = Vector3.ZERO
         }
+        lastPopSlotKey = null
         topHudEntity = null
         topHudAttached = false
         utilityHudEntity = null
@@ -672,7 +689,7 @@ fun FullSpaceDebateStageScreen() {
     LaunchedEffect(displayWatchlistSlots.size) {
         val targetSlots = displayWatchlistSlots.size.coerceIn(1, MAX_WATCHLIST_SLOTS)
         while (allocatedWatchlistSlots < targetSlots) {
-            allocatedWatchlistSlots = min(targetSlots, allocatedWatchlistSlots + 12)
+            allocatedWatchlistSlots = min(targetSlots, allocatedWatchlistSlots + 6)
             if (allocatedWatchlistSlots < targetSlots) {
                 delay(16L)
             }
@@ -989,6 +1006,9 @@ fun FullSpaceDebateStageScreen() {
         }
         runCatching { audioPlayer.playSystem(SpatialSoundEffect.StateSelected) }
     }
+    val latestSelectStock = rememberUpdatedState<(String, String) -> Unit> { sym, key ->
+        selectStockInFullSpace(realSymbol = sym, slotKey = key)
+    }
 
     val pendingDeepLink by WorkbenchStore.pendingDeepLink.collectAsState()
     LaunchedEffect(pendingDeepLink?.nonce, state.watchlist.size, nearStageForSelected?.versions?.size) {
@@ -1055,6 +1075,13 @@ fun FullSpaceDebateStageScreen() {
             cornerRadius = 16.dp,
         )
     }
+    // 近景推演卡面板裁切圆角与卡片本身圆角 (14dp) 严格一致，避免 16dp 裁切削掉卡片四角描边
+    val nearCardPanelStyle = remember {
+        AttachmentPanelStyle(
+            backgroundMaterial = Material.None,
+            cornerRadius = DESKTOP_CARD_RADIUS,
+        )
+    }
     val reportPanelStyle = remember {
         AttachmentPanelStyle(
             backgroundMaterial = Material.Thick,
@@ -1067,13 +1094,8 @@ fun FullSpaceDebateStageScreen() {
     val nearCardPanelSize = panelSize(DESKTOP_CARD_WIDTH, DESKTOP_CARD_HEIGHT)
     val reportPanelSize = panelSize(REPORT_PANEL_WIDTH, REPORT_PANEL_HEIGHT)
 
-    val focusedSlotIdx = holder.focusedSlotIndexState.intValue
-    val handInHotzone = holder.handInHotzoneState.value
-    val tapFingerInBox = holder.tapFingerInBoxState.value
-    val tapTriggerFlash = holder.tapTriggerFlashState.value
-    val tapDownTravelMm = holder.tapDownTravelMmState.intValue
-    val tapTriggerCount = holder.tapTriggerCountState.intValue
-    val tapLastTriggerTravelMm = holder.tapLastTriggerTravelMmState.intValue
+    // 性能：翻页焦点 / 食指下压行程等高频状态不在此处读取，仅在近景卡片与标题栏面板内部读取，
+    // 避免每 2mm 行程变化都连带 39+ 张自选股卡片整体重组。
 
     fun exitFullSpaceToWatchlist() {
         holder.boxOutlineVisibleUntilMs = 0L
@@ -1153,6 +1175,10 @@ fun FullSpaceDebateStageScreen() {
                         val isSelected = selectedWatchlistSlotKey == slotData.slotKey
                         val dimmedByOther = selectedWatchlistSlotKey != null && !isSelected
                         val itemRun = state.activeDebateRun?.takeIf { it.symbol == item.symbol }
+                        // 稳定的点击回调：同一槽位始终是同一个实例，数据未变的卡片可直接跳过重组
+                        val onCardClick = remember(slotData.slotKey, slotData.targetRealSymbol) {
+                            { latestSelectStock.value(slotData.targetRealSymbol, slotData.slotKey) }
+                        }
                         FloatingWatchlistStockSpatialCard(
                             item = item,
                             weeklyChart = slotData.chart,
@@ -1161,12 +1187,7 @@ fun FullSpaceDebateStageScreen() {
                             isBackgrounded = dimmedByOther,
                             isBehindReport = anyReportOpen,
                             activeRun = itemRun,
-                            onClick = {
-                                selectStockInFullSpace(
-                                    realSymbol = slotData.targetRealSymbol,
-                                    slotKey = slotData.slotKey,
-                                )
-                            },
+                            onClick = onCardClick,
                         )
                     } else {
                         Spacer(modifier = Modifier.size(1.dp))
@@ -1181,20 +1202,21 @@ fun FullSpaceDebateStageScreen() {
                 alignment = AttachmentPanelComponent.Alignment.CENTER,
             ) {
                 if (selectedStockSymbol != null && nearCardItems.isNotEmpty()) {
+                    val focusedSlotIdx = holder.focusedSlotIndexState.intValue
                     NearFieldFloatingDeckHeader(
                         stockName = activeWatchlistItem?.name ?: selectedStockSymbol.orEmpty(),
                         symbol = selectedStockSymbol.orEmpty(),
                         isRunning = activeRunForSelected?.status == "RUNNING",
                         currentIndex = focusedSlotIdx.coerceIn(0, (nearCardItems.size - 1).coerceAtLeast(0)),
                         totalCount = nearCardItems.size,
-                        handInHotzone = handInHotzone,
+                        handInHotzone = holder.handInHotzoneState.value,
                         tapBoxVisible = AirFlickLiveTuning.config.tapBoxPersistentVisible,
-                        tapFingerInBox = tapFingerInBox,
-                        tapTriggerFlash = tapTriggerFlash,
-                        tapDownTravelMm = tapDownTravelMm,
+                        tapFingerInBox = holder.tapFingerInBoxState.value,
+                        tapTriggerFlash = holder.tapTriggerFlashState.value,
+                        tapDownTravelMm = holder.tapDownTravelMmState.intValue,
                         tapRequiredTravelMm = (AirFlickLiveTuning.config.tapDownTravelMeters * 1000f).roundToInt(),
-                        tapTriggerCount = tapTriggerCount,
-                        tapLastTriggerTravelMm = tapLastTriggerTravelMm,
+                        tapTriggerCount = holder.tapTriggerCountState.intValue,
+                        tapLastTriggerTravelMm = holder.tapLastTriggerTravelMmState.intValue,
                         onCloseDeck = { closeNearDebateCards() },
                     )
                 } else {
@@ -1206,13 +1228,13 @@ fun FullSpaceDebateStageScreen() {
             for (slotIdx in 0 until MAX_NEAR_CARD_SLOTS) {
                 val alphaState = holder.cardSlotAlphaStates[slotIdx]
                 val cardItem = nearCardItems.getOrNull(slotIdx)
-                val isCenterCard = slotIdx == focusedSlotIdx
                 AttachmentPanel(
                     id = "near_card_slot_$slotIdx",
-                    style = framelessStyle,
+                    style = nearCardPanelStyle,
                     size = nearCardPanelSize,
                     alignment = AttachmentPanelComponent.Alignment.CENTER,
                 ) {
+                    val isCenterCard = slotIdx == holder.focusedSlotIndexState.intValue
                     if (cardItem != null) {
                         Box(
                             modifier = Modifier
@@ -1745,6 +1767,7 @@ fun FullSpaceDebateStageScreen() {
                     if (!holder.watchlistSlotInScene[slotIdx]) {
                         cardsRingRoot.addChild(wrapEnt)
                         holder.watchlistSlotInScene[slotIdx] = true
+                        holder.watchlistSlotNeedsApply[slotIdx] = true
                     }
 
                     val pose = poses[slotIdx]
@@ -1759,9 +1782,8 @@ fun FullSpaceDebateStageScreen() {
                         else -> 0f
                     }
                     val slotRadius = (pose.baseRadiusMeters - radialPullCloserDp * dpM).coerceAtLeast(0.75f)
-                    val breatheY = sin((holder.elapsedSec * 1.20f + slotIdx * 0.77f).toDouble()).toFloat() * 0.0016f
                     val dragOff = holder.watchlistSlotDragOffset[slotIdx]
-                    val targetY = pose.localY + breatheY
+                    val targetY = pose.localY
                     val targetScale = holder.stockBaseScale * cardUserScale * when {
                         holder.hasReportOpen && inFrontReportCone -> 0.94f
                         isFocusedStock -> 1.04f
@@ -1772,12 +1794,21 @@ fun FullSpaceDebateStageScreen() {
                     // 沿柱面极坐标 (angle, radius, y) 插值滑行，切换 20->99 环绕时卡片沿圆周丝滑环绕展开，绝不穿脸横切
                     val lerpT = (dt * 11f).coerceAtMost(1f)
                     if (!holder.watchlistSlotPosInit[slotIdx]) {
+                        // 入场波浪：从稍远处、极小尺寸起始，按偏离正前方的角度依次浮现
                         holder.watchlistSlotCurAngleDeg[slotIdx] = pose.angleDeg
-                        holder.watchlistSlotCurRadius[slotIdx] = slotRadius
-                        holder.watchlistSlotCurY[slotIdx] = targetY
-                        holder.watchlistSlotScale[slotIdx] = targetScale
+                        holder.watchlistSlotCurRadius[slotIdx] = slotRadius + 0.10f
+                        holder.watchlistSlotCurY[slotIdx] = targetY - 0.02f
+                        holder.watchlistSlotScale[slotIdx] = targetScale * 0.001f
+                        holder.watchlistSlotRevealAtSec[slotIdx] = holder.elapsedSec +
+                            (min(abs(pose.angleDeg), 180f) / 180f) * 0.45f + (slotIdx % 3) * 0.03f
                         holder.watchlistSlotPosInit[slotIdx] = true
-                    } else {
+                        holder.watchlistSlotNeedsApply[slotIdx] = true
+                    } else if (holder.elapsedSec >= holder.watchlistSlotRevealAtSec[slotIdx]) {
+                        // 点选轻弹：选中瞬间放大到 1.08 倍后自然回落到选中尺寸
+                        if (isFocusedStock && holder.lastPopSlotKey != slotKey) {
+                            holder.lastPopSlotKey = slotKey
+                            holder.watchlistSlotScale[slotIdx] = targetScale * 1.08f
+                        }
                         val curAng = holder.watchlistSlotCurAngleDeg[slotIdx]
                         holder.watchlistSlotCurAngleDeg[slotIdx] = wrapSignedDeg180(
                             curAng + shortestAngleDeltaDeg(curAng, pose.angleDeg) * lerpT
@@ -1791,26 +1822,44 @@ fun FullSpaceDebateStageScreen() {
                     val curAngRad = Math.toRadians(curAngDeg.toDouble())
                     val curRad = holder.watchlistSlotCurRadius[slotIdx]
                     val curY = holder.watchlistSlotCurY[slotIdx]
-                    val finalPos = Vector3(
-                        curRad * sin(curAngRad).toFloat() + dragOff.x,
-                        curY + dragOff.y,
-                        -curRad * cos(curAngRad).toFloat() + dragOff.z,
-                    )
+                    val fx = curRad * sin(curAngRad).toFloat() + dragOff.x
+                    val fy = curY + dragOff.y
+                    val fz = -curRad * cos(curAngRad).toFloat() + dragOff.z
 
                     val dyFromEye = curY - eyeYInRing
                     val localPitchDeg = (
                         Math.toDegrees(atan2(dyFromEye.toDouble(), curRad.toDouble())).toFloat() * 0.34f
                     ).coerceIn(-13f, 9f)
-                    val yawQuat = EulerAngles(0f, -curAngDeg, 0f).toQuat()
-                    val pitchQuat = EulerAngles(localPitchDeg, 0f, 0f).toQuat()
-                    val finalQuat = mulQuat(yawQuat, pitchQuat)
-
                     val finalScale = holder.watchlistSlotScale[slotIdx]
-                    wrapEnt.components[TransformComponent::class.java]?.apply {
-                        setPosition(finalPos)
-                        setQuaternion(finalQuat)
-                        scaleVector = Vector3(finalScale, finalScale, finalScale)
+
+                    // 卡片已静止到位（位移 < 0.4mm、角度 < 0.05°、俯仰 < 0.25°、缩放 < 0.08%）时跳过写入
+                    val needApply = holder.watchlistSlotNeedsApply[slotIdx] ||
+                        abs(fx - holder.watchlistSlotAppliedX[slotIdx]) > 0.0004f ||
+                        abs(fy - holder.watchlistSlotAppliedY[slotIdx]) > 0.0004f ||
+                        abs(fz - holder.watchlistSlotAppliedZ[slotIdx]) > 0.0004f ||
+                        abs(curAngDeg - holder.watchlistSlotAppliedAngle[slotIdx]) > 0.05f ||
+                        abs(localPitchDeg - holder.watchlistSlotAppliedPitch[slotIdx]) > 0.25f ||
+                        abs(finalScale - holder.watchlistSlotAppliedScale[slotIdx]) > 0.0008f
+                    if (needApply) {
+                        val yawQuat = EulerAngles(0f, -curAngDeg, 0f).toQuat()
+                        val pitchQuat = EulerAngles(localPitchDeg, 0f, 0f).toQuat()
+                        val finalQuat = mulQuat(yawQuat, pitchQuat)
+                        wrapEnt.components[TransformComponent::class.java]?.apply {
+                            setPosition(Vector3(fx, fy, fz))
+                            setQuaternion(finalQuat)
+                            scaleVector = Vector3(finalScale, finalScale, finalScale)
+                        }
+                        holder.watchlistSlotAppliedX[slotIdx] = fx
+                        holder.watchlistSlotAppliedY[slotIdx] = fy
+                        holder.watchlistSlotAppliedZ[slotIdx] = fz
+                        holder.watchlistSlotAppliedAngle[slotIdx] = curAngDeg
+                        holder.watchlistSlotAppliedPitch[slotIdx] = localPitchDeg
+                        holder.watchlistSlotAppliedScale[slotIdx] = finalScale
+                        holder.watchlistSlotNeedsApply[slotIdx] = false
                     }
+                }
+                if (holder.selectedSlotKey == null) {
+                    holder.lastPopSlotKey = null
                 }
 
                 // D. 推进「开掌悬空轻拂」翻页引擎 + 「食指入盒下压触发」状态机 + 点击包围盒渲染
@@ -2787,6 +2836,22 @@ private fun FloatingWatchlistStockSpatialCard(
         label = "stockCardScale",
     )
 
+    // 低耗动效：行情刷新且价格变动时，卡片底色轻闪一下（涨红 / 跌绿，1.1 秒淡出）。
+    // 闪光只在绘制阶段读取，不触发重组；价格不变的卡片零开销。
+    val priceNow = item.quote?.price
+    val lastPriceRef = remember { doubleArrayOf(Double.NaN) }
+    val flashUpRef = remember { booleanArrayOf(true) }
+    val priceFlash = remember { Animatable(0f) }
+    LaunchedEffect(priceNow) {
+        val prev = lastPriceRef[0]
+        if (priceNow != null) lastPriceRef[0] = priceNow
+        if (priceNow != null && !prev.isNaN() && abs(priceNow - prev) > 1e-6) {
+            flashUpRef[0] = priceNow > prev
+            priceFlash.snapTo(1f)
+            priceFlash.animateTo(0f, tween(1100, easing = STAGE_EASE_OUT))
+        }
+    }
+
     val morandiAccent = marketScreenAccentColor(0)
     val weekPred: CorridorOverlay? = item.currentWeekPrediction
     val resPrice = weekPred?.resistancePrice?.takeIf { it > 0.0 }?.toFloat()
@@ -2903,6 +2968,13 @@ private fun FloatingWatchlistStockSpatialCard(
                 .clip(shape)
                 .background(cardBgColor)
                 .drawBehind {
+                    val flashA = priceFlash.value
+                    if (flashA > 0.01f) {
+                        drawRect(
+                            color = (if (flashUpRef[0]) Color(0xFFFF5E68) else Color(0xFF32DF8D))
+                                .copy(alpha = 0.20f * flashA),
+                        )
+                    }
                     // 极克制的顶部微弧柱面高光晕染（提升暗场玻璃精致感，绝不干扰曲线读数）
                     if (borderStyle == 0) {
                         drawRect(
@@ -3335,123 +3407,131 @@ private fun RefinedWeeklyCurveCanvas(
     drawCorridorBand: Boolean = false,
 ) {
     if (pts.size < 2) return
-    Canvas(modifier = modifier) {
-        val smoothPts = smoothWeeklySeriesForCard(pts)
-        var rawMin = smoothPts.minOrNull() ?: 0f
-        var rawMax = smoothPts.maxOrNull() ?: 1f
-        if (preClose != null && preClose > 0f) {
-            rawMin = min(rawMin, preClose)
-            rawMax = max(rawMax, preClose)
-        }
-        if (hasWeekSrOverlay) {
-            if (supPrice != null) rawMin = min(rawMin, supPrice)
-            if (resPrice != null) rawMax = max(rawMax, resPrice)
-        }
-        val baseSpan = (rawMax - rawMin).takeIf { it > 1e-4f } ?: (max(abs(rawMax) * 0.02f, 0.1f))
-        val pad = baseSpan * if (edgeToEdgeBleed) 0.22f else 0.16f
-        val yMin = rawMin - pad
-        val yMax = rawMax + pad
-        val ySpan = (yMax - yMin).coerceAtLeast(1e-4f)
+    // 性能：平滑序列只在数据变化时计算一次；路径/画笔在 drawWithCache 中按尺寸缓存，
+    // 悬停、透明度动画或无关重组触发的重绘直接复用，不再重复抽样与贝塞尔建模。
+    val smoothPts = remember(pts) { smoothWeeklySeriesForCard(pts) }
+    val cachedModifier = remember(
+        modifier, smoothPts, preClose, trendColor, hasWeekSrOverlay, resPrice, supPrice,
+        showEndpointDot, compactStroke, edgeToEdgeBleed, drawCorridorBand,
+    ) {
+        modifier.drawWithCache {
+            var rawMin = smoothPts.minOrNull() ?: 0f
+            var rawMax = smoothPts.maxOrNull() ?: 1f
+            if (preClose != null && preClose > 0f) {
+                rawMin = min(rawMin, preClose)
+                rawMax = max(rawMax, preClose)
+            }
+            if (hasWeekSrOverlay) {
+                if (supPrice != null) rawMin = min(rawMin, supPrice)
+                if (resPrice != null) rawMax = max(rawMax, resPrice)
+            }
+            val baseSpan = (rawMax - rawMin).takeIf { it > 1e-4f } ?: (max(abs(rawMax) * 0.02f, 0.1f))
+            val pad = baseSpan * if (edgeToEdgeBleed) 0.22f else 0.16f
+            val yMin = rawMin - pad
+            val yMax = rawMax + pad
+            val ySpan = (yMax - yMin).coerceAtLeast(1e-4f)
+            val h = size.height
+            val w = size.width
 
-        fun mapY(priceVal: Float): Float {
-            val norm = ((priceVal - yMin) / ySpan).coerceIn(0f, 1f)
-            return size.height * (1f - norm)
-        }
+            fun mapY(priceVal: Float): Float {
+                val norm = ((priceVal - yMin) / ySpan).coerceIn(0f, 1f)
+                return h * (1f - norm)
+            }
 
-        // 0. L4 投研走廊微淡区间底纹 + 基准昨收细微点线
-        if (drawCorridorBand && hasWeekSrOverlay && resPrice != null && supPrice != null && resPrice > supPrice) {
-            val yTop = mapY(resPrice)
-            val yBot = mapY(supPrice)
-            drawRect(
-                color = Color(0x0DFFFFFF),
-                topLeft = Offset(0f, yTop),
-                size = Size(size.width, (yBot - yTop).coerceAtLeast(1f)),
-            )
-        }
-        if (preClose != null && preClose > 0f && !edgeToEdgeBleed) {
-            val yZero = mapY(preClose)
-            drawLine(
-                color = Color(0x22FFFFFF),
-                start = Offset(0f, yZero),
-                end = Offset(size.width, yZero),
-                strokeWidth = 0.75.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 5f), 0f),
-            )
-        }
+            // 0. L4 投研走廊微淡区间底纹 + 基准昨收细微点线
+            val corridorTop: Float?
+            val corridorBot: Float?
+            if (drawCorridorBand && hasWeekSrOverlay && resPrice != null && supPrice != null && resPrice > supPrice) {
+                corridorTop = mapY(resPrice)
+                corridorBot = mapY(supPrice)
+            } else {
+                corridorTop = null
+                corridorBot = null
+            }
+            val yZero = if (preClose != null && preClose > 0f && !edgeToEdgeBleed) mapY(preClose) else null
+            val zeroStroke = 0.75.dp.toPx()
+            val zeroDash = PathEffect.dashPathEffect(floatArrayOf(3f, 5f), 0f)
 
-        // 1. 两根克制极淡的细虚线（压力线 / 支撑线）
-        if (hasWeekSrOverlay) {
+            // 1. 两根克制极淡的细虚线（压力线 / 支撑线）
+            val yRes = if (hasWeekSrOverlay) resPrice?.let { mapY(it) } else null
+            val ySup = if (hasWeekSrOverlay) supPrice?.let { mapY(it) } else null
+            val srStroke = 0.9.dp.toPx()
             val softDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
-            resPrice?.let { rp ->
-                val yRes = mapY(rp)
-                drawLine(
-                    color = Color(0xFFFF9EA3).copy(alpha = 0.24f),
-                    start = Offset(0f, yRes),
-                    end = Offset(size.width, yRes),
-                    strokeWidth = 0.9.dp.toPx(),
-                    pathEffect = softDash,
-                )
-            }
-            supPrice?.let { sp ->
-                val ySup = mapY(sp)
-                drawLine(
-                    color = Color(0xFF8AE6B8).copy(alpha = 0.24f),
-                    start = Offset(0f, ySup),
-                    end = Offset(size.width, ySup),
-                    strokeWidth = 0.9.dp.toPx(),
-                    pathEffect = softDash,
-                )
-            }
-        }
+            val resColor = Color(0xFFFF9EA3).copy(alpha = 0.24f)
+            val supColor = Color(0xFF8AE6B8).copy(alpha = 0.24f)
 
-        // 2. 保形单调三次平滑曲线 + 柔和渐隐面积填充
-        val nPts = smoothPts.size
-        val stepX = size.width / (nPts - 1).toFloat()
-        val xs = FloatArray(nPts) { i -> i * stepX }
-        val ys = FloatArray(nPts) { i -> mapY(smoothPts[i]) }
-
-        val (strokePath, fillPath) = buildMonotoneCubicPaths(xs, ys, size.height)
-        val lastX = xs[nPts - 1]
-        val lastY = ys[nPts - 1]
-        val peakY = ys.minOrNull() ?: 0f
-
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
+            // 2. 保形单调三次平滑曲线 + 柔和渐隐面积填充
+            val nPts = smoothPts.size
+            val stepX = w / (nPts - 1).toFloat()
+            val xs = FloatArray(nPts) { i -> i * stepX }
+            val ys = FloatArray(nPts) { i -> mapY(smoothPts[i]) }
+            val (strokePath, fillPath) = buildMonotoneCubicPaths(xs, ys, h)
+            val lastX = xs[nPts - 1]
+            val lastY = ys[nPts - 1]
+            val peakY = ys.minOrNull() ?: 0f
+            val fillBrush = Brush.verticalGradient(
                 colors = listOf(
                     trendColor.copy(alpha = if (edgeToEdgeBleed) 0.25f else 0.19f),
                     trendColor.copy(alpha = 0.04f),
                     Color.Transparent,
                 ),
                 startY = peakY,
-                endY = size.height,
-            ),
-        )
-        val mainStroke = if (compactStroke) 1.55.dp.toPx() else 1.75.dp.toPx()
-        drawPath(
-            path = strokePath,
-            color = trendColor.copy(alpha = 0.14f),
-            style = Stroke(width = mainStroke * 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawPath(
-            path = strokePath,
-            color = trendColor,
-            style = Stroke(width = mainStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+                endY = h,
+            )
+            val mainStroke = if (compactStroke) 1.55.dp.toPx() else 1.75.dp.toPx()
+            val glowStyle = Stroke(width = mainStroke * 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val lineStyle = Stroke(width = mainStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val glowColor = trendColor.copy(alpha = 0.14f)
+            val dotHaloColor = trendColor.copy(alpha = 0.24f)
+            val dotHaloR = 3.8.dp.toPx()
+            val dotR = 1.95.dp.toPx()
 
-        if (showEndpointDot) {
-            drawCircle(
-                color = trendColor.copy(alpha = 0.24f),
-                radius = 3.8.dp.toPx(),
-                center = Offset(lastX, lastY),
-            )
-            drawCircle(
-                color = trendColor,
-                radius = 1.95.dp.toPx(),
-                center = Offset(lastX, lastY),
-            )
+            onDrawBehind {
+                if (corridorTop != null && corridorBot != null) {
+                    drawRect(
+                        color = Color(0x0DFFFFFF),
+                        topLeft = Offset(0f, corridorTop),
+                        size = Size(w, (corridorBot - corridorTop).coerceAtLeast(1f)),
+                    )
+                }
+                if (yZero != null) {
+                    drawLine(
+                        color = Color(0x22FFFFFF),
+                        start = Offset(0f, yZero),
+                        end = Offset(w, yZero),
+                        strokeWidth = zeroStroke,
+                        pathEffect = zeroDash,
+                    )
+                }
+                if (yRes != null) {
+                    drawLine(
+                        color = resColor,
+                        start = Offset(0f, yRes),
+                        end = Offset(w, yRes),
+                        strokeWidth = srStroke,
+                        pathEffect = softDash,
+                    )
+                }
+                if (ySup != null) {
+                    drawLine(
+                        color = supColor,
+                        start = Offset(0f, ySup),
+                        end = Offset(w, ySup),
+                        strokeWidth = srStroke,
+                        pathEffect = softDash,
+                    )
+                }
+                drawPath(path = fillPath, brush = fillBrush)
+                drawPath(path = strokePath, color = glowColor, style = glowStyle)
+                drawPath(path = strokePath, color = trendColor, style = lineStyle)
+                if (showEndpointDot) {
+                    drawCircle(color = dotHaloColor, radius = dotHaloR, center = Offset(lastX, lastY))
+                    drawCircle(color = trendColor, radius = dotR, center = Offset(lastX, lastY))
+                }
+            }
         }
     }
+    Spacer(modifier = cachedModifier)
 }
 
 /**

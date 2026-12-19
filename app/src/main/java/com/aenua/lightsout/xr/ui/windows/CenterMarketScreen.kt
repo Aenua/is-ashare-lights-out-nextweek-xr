@@ -4908,6 +4908,7 @@ fun CloudAndByokSettingsOverlay(
     var unifiedModel by remember { mutableStateOf("") }
     var customModelMode by remember { mutableStateOf(false) }
     var baseUrl by remember { mutableStateOf("") }
+    var proxy by remember { mutableStateOf("") }
     var showAdvancedGateway by remember { mutableStateOf(false) }
 
     // Role routing (`模型选择`) state
@@ -4951,7 +4952,8 @@ fun CloudAndByokSettingsOverlay(
         customModelMode = unifiedModel.isNotBlank() && unifiedModel !in presetIds
         val savedBase = vals[spec.baseUrlField]?.takeIf { it.isNotBlank() } ?: spec.defaultBaseUrl
         baseUrl = savedBase
-        showAdvancedGateway = savedBase != spec.defaultBaseUrl
+        proxy = vals[spec.proxyField]?.trim().orEmpty()
+        showAdvancedGateway = savedBase != spec.defaultBaseUrl || proxy.isNotBlank()
         settingsView = "config"
     }
 
@@ -5233,50 +5235,10 @@ fun CloudAndByokSettingsOverlay(
                         }
 
                         "more" -> {
-                            val currentStyleLabel = when (state.debateCardLayout) {
-                                1 -> "极简横条 (L2)"
-                                2 -> "海报方卡 (L3)"
-                                else -> "经典全景 (L1)"
-                            }
                             Column(
                                 modifier = Modifier.verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                val styleEntryShape = RoundedCornerShape(11.dp)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(styleEntryShape)
-                                        .background(Color(0x0DFFFFFF))
-                                        .border(1.dp, AppColors.borderSubtle, styleEntryShape)
-                                        .subtleSpatialHover()
-                                        .clickable { openDebateStyleView(origin = "more") }
-                                        .padding(horizontal = 13.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "推演样式",
-                                        style = PicoTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                        color = AppColors.textPrimary,
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = currentStyleLabel,
-                                            style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.8.sp),
-                                            color = AppColors.textSecondary,
-                                        )
-                                        Text(
-                                            text = "→",
-                                            style = PicoTheme.typography.bodyTiny.copy(fontSize = 12.sp),
-                                            color = AppColors.textMuted,
-                                        )
-                                    }
-                                }
-
                                 XrHarnessDebtWarningBanner(text = state.cloudAccount.unrecommendedWarning)
                                 Column {
                                     moreProviders.forEachIndexed { idx, spec ->
@@ -5339,7 +5301,8 @@ fun CloudAndByokSettingsOverlay(
                                     ) {
                                         XrDarkTextField(
                                             value = apiKey,
-                                            onValueChange = { apiKey = it },
+                                            onValueChange = { apiKey = it.replace(Regex("\\s"), "") },
+                                            singleLine = true,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(44.dp),
@@ -5439,9 +5402,25 @@ fun CloudAndByokSettingsOverlay(
                                             Text("API Base URL", style = PicoTheme.typography.bodyTiny, color = AppColors.textSecondary)
                                             XrDarkTextField(
                                                 value = baseUrl,
-                                                onValueChange = { baseUrl = it },
+                                                onValueChange = { baseUrl = it.replace(Regex("\\s"), "") },
+                                                singleLine = true,
                                                 modifier = Modifier.fillMaxWidth().height(44.dp),
                                                 placeholderText = editingSpec.defaultBaseUrl,
+                                            )
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("HTTP 代理（可选）", style = PicoTheme.typography.bodyTiny, color = AppColors.textSecondary)
+                                            XrDarkTextField(
+                                                value = proxy,
+                                                onValueChange = { proxy = it.replace(Regex("\\s"), "") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                                placeholderText = "例如 http://192.168.1.10:7897",
+                                            )
+                                            Text(
+                                                text = "国内网络访问 Gemini / ChatGPT / Claude 需要代理：在电脑代理软件中开启「允许局域网连接」，填写「http://电脑局域网IP:端口」。留空为直连。",
+                                                style = PicoTheme.typography.bodyTiny.copy(fontSize = 10.5.sp),
+                                                color = AppColors.textMuted,
                                             )
                                         }
                                     }
@@ -5476,6 +5455,7 @@ fun CloudAndByokSettingsOverlay(
                                                     apiKey = apiKey,
                                                     unifiedModel = unifiedModel,
                                                     baseUrl = baseUrl,
+                                                    proxy = proxy,
                                                     onSaved = { settingsView = "primary" },
                                                 )
                                             },
@@ -6411,11 +6391,13 @@ private fun XrDarkTextField(
     modifier: Modifier = Modifier,
     placeholderText: String = "",
     isPassword: Boolean = false,
+    singleLine: Boolean = false,
 ) {
     TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
+        singleLine = singleLine,
         cornerRadius = 10.dp,
         textStyle = PicoTheme.typography.bodySmall.copy(
             fontSize = 13.sp,

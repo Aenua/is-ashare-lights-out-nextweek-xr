@@ -269,6 +269,65 @@ class _XRRuntime:
 _RUNTIME = _XRRuntime()
 _REMOTE_LIGHTS_BASE_URL = "https://stop-dreaming.com"
 
+_PROBE_CONNECT_TIMEOUT_S = 8.0
+_PROBE_CACHE: dict[tuple[str, str], tuple[float, str]] = {}
+
+
+async def _probe_llm_endpoint(cli: Any) -> str:
+    """Fast reachability probe (~8s) before the full LLM ping.
+
+    Any HTTP response (even 401/404) means the host is reachable. Returns "" when reachable,
+    otherwise a user-facing Chinese message explaining whether the proxy or the target failed.
+    """
+    base = str(getattr(cli, "base_url", "") or getattr(cli, "API_BASE", "") or "").strip()
+    if not base.startswith(("http://", "https://")):
+        return ""
+    proxy = str(getattr(cli, "proxy", "") or "").strip()
+    if proxy and "://" not in proxy:
+        proxy = f"http://{proxy}"
+    key = (base, proxy)
+    cached = _PROBE_CACHE.get(key)
+    if cached and time.monotonic() - cached[0] < 5.0:
+        return cached[1]
+    host = base.split("://", 1)[1].split("/", 1)[0]
+    kwargs: dict[str, Any] = {
+        "timeout": httpx.Timeout(12.0, connect=_PROBE_CONNECT_TIMEOUT_S),
+        "trust_env": not proxy,
+        "follow_redirects": False,
+    }
+    if proxy:
+        kwargs["proxy"] = proxy
+    err = ""
+    try:
+        async with httpx.AsyncClient(**kwargs) as probe:
+            await probe.get(base)
+    except httpx.ProxyError as exc:
+        err = (
+            f"已连上代理 {proxy}，但代理无法访问 {host}：请检查代理节点是否可用。"
+            f"（{type(exc).__name__}）"
+        )
+    except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
+        if proxy:
+            err = (
+                f"无法连接代理 {proxy}：请确认电脑代理软件已开启「允许局域网连接」、"
+                f"端口正确，且头显与电脑在同一 Wi-Fi（电脑防火墙需放行该端口）。（{type(exc).__name__}）"
+            )
+        else:
+            err = (
+                f"无法连接 {host}（{int(_PROBE_CONNECT_TIMEOUT_S)} 秒内无响应）。国内网络访问 Gemini / ChatGPT / Claude "
+                f"需要代理：请在「高级网关设置 → HTTP 代理」填写电脑代理地址，如 http://192.168.1.10:7897。"
+                f"（{type(exc).__name__}）"
+            )
+    except httpx.TimeoutException as exc:
+        via = f"经代理 {proxy} " if proxy else ""
+        err = f"{via}连接 {host} 超时：网络或代理节点过慢，请稍后重试。（{type(exc).__name__}）"
+    except httpx.UnsupportedProtocol:
+        err = f"代理地址格式不正确：{proxy}，应形如 http://192.168.1.10:7897。"
+    except Exception:
+        err = ""  # Unknown probe failure: fall through to the full LLM ping for the real error
+    _PROBE_CACHE[key] = (time.monotonic(), err)
+    return err
+
 
 def _upsert_remote_prediction_bundle_in_conn(
     conn: Any,
@@ -2913,6 +2972,9 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                 lbl = f"{role_label} ({p_lbl})" if p_lbl and p_lbl not in role_label else role_label
                 if not getattr(cli, "api_key", ""):
                     return {"ok": False, "label": lbl, "message": f"未配置 {p_lbl} API Key"}
+                probe_err = await _probe_llm_endpoint(cli)
+                if probe_err:
+                    return {"ok": False, "label": lbl, "model": getattr(cli, "model", ""), "message": probe_err}
                 t0 = time.perf_counter()
                 try:
                     if hasattr(cli, "generate"):
@@ -2942,6 +3004,14 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                     m_name = getattr(cli, "model", "")
                     if "(429)" in msg or "RESOURCE_EXHAUSTED" in msg or "insufficient_quota" in msg.lower():
                         msg = f"当前模型（{m_name}）配额不足或无免费额度 (429)，请切换其他模型或在服务商后台检查计费额度。原始信息：{msg}"
+                    elif "(401)" in msg or "(403)" in msg or "API_KEY_INVALID" in msg:
+                        msg = f"API Key 无效或无权限，请检查 Key 是否完整正确（建议用「粘贴」而非手动输入）。原始信息：{msg[:200]}"
+                    elif "(402)" in msg or "Insufficient Balance" in msg:
+                        msg = f"账户余额不足 (402)，请到服务商后台充值。原始信息：{msg[:200]}"
+                    elif "(404)" in msg:
+                        msg = f"模型（{m_name}）不存在或当前 Key 无权使用，请换一个模型。原始信息：{msg[:200]}"
+                    elif "网络/超时" in msg or "Timeout" in msg or "timed out" in msg.lower():
+                        msg = f"请求超时：网络不稳定或代理节点较慢，请稍后重试。原始信息：{msg[:200]}"
                     return {"ok": False, "label": lbl, "model": m_name, "message": msg}
 
             async def _chk_r() -> dict[str, Any]:
@@ -2967,6 +3037,9 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                         return {"ok": False, "label": "原生联网检索", "model": s_cli.model, "message": f"未配置 {s_lbl} API Key"}
                     if not getattr(s_cli.client, "enable_search", True):
                         return {"ok": True, "label": "原生联网检索", "skipped": True, "model": s_cli.model, "message": "已关闭联网检索（已跳过）"}
+                    probe_err = await _probe_llm_endpoint(s_cli.client)
+                    if probe_err:
+                        return {"ok": False, "label": "原生联网检索", "model": s_cli.model, "message": probe_err}
                     t0 = time.perf_counter()
                     res = await s_cli.ping(timeout=45.0)
                     res["label"] = "原生联网检索"
