@@ -1,6 +1,6 @@
 # 【PICO Space Program 参赛作品】大A下周关灯吗 (Is A-Share Lights-Out Next Week? — PICO OS 6 Spatial Edition)
 
-> **“AI 也不能确定下周涨或跌，但可以帮你建立交易规则。”**
+> **“靠水晶球谋生的人，早晚得学会吞碎玻璃。所有预测模型都是错的，但有些是有用的，能帮你做好准备。”**
 >
 > **应用包名**：`com.aenua.lightsout.xr` · **版本**：`V1.0.1` · **技术栈**：PICO OS 6 Native Spatial SDK (`6.3.4`, Kotlin + SpatialUI Compose + Embedded Chaquopy Python `3.12`)
 
