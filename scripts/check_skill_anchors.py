@@ -28,6 +28,7 @@ SKILL_REL = re.compile(r"^\.\./[\w-]+/SKILL\.md$")
 
 def markdown_files() -> list[pathlib.Path]:
     files = sorted(ROOT.glob("*.md"))
+    files += sorted((ROOT / "docs").glob("*.md"))
     files += sorted((ROOT / "skills").glob("*/SKILL.md"))
     return files
 

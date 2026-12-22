@@ -4,7 +4,7 @@
 >
 > **应用包名**：`com.aenua.lightsout.xr` · **版本**：`V1.0.1` · **技术栈**：PICO OS 6 Native Spatial SDK (`6.3.4`, Kotlin + SpatialUI Compose + Embedded Chaquopy Python `3.12`) · **同源桌面 / Web 主仓库**：[Aenua/is-ashare-lights-out-nextweek](https://github.com/Aenua/is-ashare-lights-out-nextweek)
 
-[设计理念（低 Harness Debt）](#一设计理念消除脚手架技术债harness-debt与贝叶斯证伪推演) | [双模态空间工作流](#二双模态空间工作流shared-space--full-space) | [系统架构](#三系统架构) | [PICO OS 6 真机渲染与交互工程](#四pico-os-6-原生空间渲染与交互工程) | [开源 Skill 手册（9 篇）](#五开源贡献9-篇-pico-os-6-空间工程-skill-手册) | [本地构建](#七本地构建与运行) | [版本变更](CHANGELOG.md)
+[设计理念（低 Harness Debt）](#一设计理念消除脚手架技术债harness-debt与贝叶斯证伪推演) | [推演白盒拆解与精算白皮书](docs/deliberation-walkthrough-and-math.md#中文) | [双模态空间工作流](#二双模态空间工作流shared-space--full-space) | [系统架构](#三系统架构) | [PICO OS 6 真机渲染与交互工程](#四pico-os-6-原生空间渲染与交互工程) | [开源 Skill 手册（9 篇）](#五开源贡献9-篇-pico-os-6-空间工程-skill-手册) | [本地构建](#七本地构建与运行) | [版本变更](CHANGELOG.md)
 
 ![大A下周关灯吗](docs/images/poster.jpg)
 
@@ -35,6 +35,7 @@
 | **周中快检 & 周末复盘** | [`midweek.py`](app/src/main/python/src/tracking/midweek.py) 巡检当前落位分支与承重支柱健康度（任一承重支柱击穿即自动触发预警）；[`review.py`](app/src/main/python/src/tracking/review.py) 在周五收盘后以 `v1` 为锚、用与事前推演同源的去趋势对称经验分布核算**匹配边界 `ΔBrier / BSS` 概率校准分**与压测四象限混淆矩阵（`真金火炼 / 精准排雷 / 过度防卫误杀 / 漏检暗礁`） | 防止靠宽走廊刷分、消除事前/事后先验双标；历史证伪事实卡片按 3 道门禁沉淀 |
 
 - **多模型 BYOK 分层护栏（[`config.py`](app/src/main/python/src/config.py) · [`clients.py`](app/src/main/python/src/llm/clients.py)）**：支持 `Gemini`、`ChatGPT`、`Claude`、`DeepSeek`、`Qwen`、`Kimi`、`GLM`、`Doubao` 8 家模型。御三家旗舰（`TIER-01`）满血放行并支持自动异构盲审；高性价比模型（`TIER-02`）自动挂载「搜索与 JSON 解耦降级、20% 经验贝叶斯向基准率收缩、无真实引证禁判 `FALSIFIED`」三重确定性护栏，且严守“下位绝不自动审上位”。
+- **推演全链路白盒拆解与定量精算白皮书（[`docs/deliberation-walkthrough-and-math.md`](docs/deliberation-walkthrough-and-math.md#中文)）**：中英双语详解“8 间物理隔音盲室”7 步信息流隔离边界，完整公开 APK 内嵌 Python 引擎的 7 大确定性精算公式（$\sqrt{t/5}$ 波幅缩放与分板块物理涨跌停复利、CYQ 换手衰减筹码分布、引证集合对账与 `[V1..Vk]` 纯域名防幻觉门禁、支柱加权存活率、去趋势 HAR 对称先验与非对称走廊同边界重对齐、分段三角全分布 $E[R]$ 与 **Omega 赔率比** $\Omega$、对数对称五档评级护栏），并附 **招商南油（`601975`）计算器级实盘逐位验算**。
 - 完整的 **45 路数据源清单、8 角色提示词体系与双语架构详解**，请参阅同源主仓库 [Aenua/is-ashare-lights-out-nextweek](https://github.com/Aenua/is-ashare-lights-out-nextweek)。
 
 ---
@@ -161,7 +162,9 @@ is-ashare-lights-out-nextweek-xr/
 │       └── python/
 │           ├── src/                     # 45 路数据采集、StressTest-Bayesian-V3、快检复盘、多模型客户端
 │           └── (httpx, anyio, h11...)   # 8 个离线内嵌纯 Python 依赖（见 THIRD_PARTY_NOTICES.md）
-├── docs/images/                         # 封面海报
+├── docs/
+│   ├── deliberation-walkthrough-and-math.md # 推演全链路白盒拆解与七大精算公式白皮书（中英双语）
+│   └── images/                          # 封面海报
 ├── gradle/                              # Gradle Wrapper 与 Version Catalog
 ├── scripts/check_skill_anchors.py       # 自动校验文档与 Skill 中的源码路径及标识符
 ├── skills/                              # 9 篇 PICO OS 6 真机实证 Skill
