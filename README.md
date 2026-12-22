@@ -27,12 +27,12 @@
 
 | 阶段 | 核心机制与源码落点 | 确定性护栏 |
 | :--- | :--- | :--- |
-| **1 · 采集** | [`market_intel.py`](app/src/main/python/src/data/market_intel.py) 并发拉取 45 路公开金融数据（国内源直连 `trust_env=False`）+ 多路联网补盲，[`verifiers.py`](app/src/main/python/src/debate/verifiers.py) 在 `<1 ms` 内用 252 日 K 线算出剩余 $t$ 日的**经验贝叶斯基准率先验**（`compute_bayesian_base_rate`）与 $\sqrt{t/5}$ ATR 波动带 | 0 Token 先验锚点、除权前历史价格自动折算提示、100% 原文无损 |
+| **1 · 采集** | [`market_intel.py`](app/src/main/python/src/data/market_intel.py) 并发拉取 45 路公开金融数据（国内源直连 `trust_env=False`，含 `[C6]/[M35]` 备源口径显式标注与 `[F19]` 同行当日实时涨跌）+ 多路联网补盲，[`verifiers.py`](app/src/main/python/src/debate/verifiers.py) 在 `<1 ms` 内基于 252 日 K 线中位数去趋势与 HAR `0.35` 波动率缩放算出剩余 $t$ 日的**无偏对称贝叶斯先验**（`33.3% / 33.4% / 33.3%` + 单侧越界标尺，`compute_bayesian_base_rate`）与 $\sqrt{t/5}$ ATR 波动带 | 0 Token 去趋势对称先验、除权前历史价格自动折算提示、100% 原文无损 |
 | **2 · 全景立论** | [`engine.py`](app/src/main/python/src/debate/engine.py) 无预设立场综合全部 45 路跨表数据，输出无框杂志导语与 `4` 根附带可证伪前提的承重支柱（`P1..P4`，权重和严格为 `100`） | 物理屏蔽个人持仓与历史记忆；`<1 ms` 引证编号真伪对账 |
-| **3 · 满血压测** | SSE 流式保活释放无上限深度思考 + 按需实时联网反证（自动配对溯源链接 `[V1..Vk]`），执行方向对称的反事实事前压力测试并实事求是三档盖章（`✓ SURVIVED / ⚠ WEAKENED / ✗ FALSIFIED`） | 支持多 Key **异构模型交叉压测**（故障自动无缝回退主模型）；拒绝为反对而硬凑 |
-| **4 · 贝叶斯终裁** | 以 Python 历史基准率为起点，按支柱加权压测存活率完成贝叶斯更新，输出连续无断层的三态剧本树（`上行突破 / 基准运行 / 下行破位`）与盘口触发条件 | `compute_bayesian_payoff_ledger` 精算数学期望 $E[R]$、不对称赔率比与支撑/压力位一致性 |
+| **3 · 满血压测** | SSE 流式保活释放无上限深度思考 + 按需实时联网反证（自动配对溯源链接 `[V1..Vk]`），执行方向对称的反事实事前压力测试并实事求是三档盖章（`✓ SURVIVED / ⚠ WEAKENED / ✗ FALSIFIED`，严禁把同一宏观背景逆风在无关基本面支柱上重复连坐四杀） | 支持多 Key **异构模型交叉压测**（故障自动无缝回退主模型）；拒绝为反对而硬凑 |
+| **4 · 贝叶斯终裁** | 以去趋势对称先验与单侧距离越界标尺为起点，按支柱加权压测存活率完成贝叶斯更新（去数字模板锚定，`temp=0.15`），输出连续无断层的三态剧本树（`上行突破 / 基准运行 / 下行破位`）与盘口触发条件 | `compute_bayesian_payoff_ledger` 按精确 `[支撑, 压力]` 对齐同边界先验、`P10/P90` 尾部保底，并以分段三角分布精算数学期望 $E[R]$ 与全分布 **Omega 赔率比**（$E[R^+]/E[R^-]$） |
 | **5 · 解耦结论** | 在绝不篡改客观行情判断的前提下，结合本地 SQLite 持仓成本与 `T+1` 可卖股数映射四情景执行纪律 | 个人成本锚定物理隔离在客观裁决之外 |
-| **周中快检 & 周末复盘** | [`midweek.py`](app/src/main/python/src/tracking/midweek.py) 巡检当前落位分支与承重支柱健康度（任一承重支柱击穿即自动触发预警）；[`review.py`](app/src/main/python/src/tracking/review.py) 在周五收盘后以 `v1` 为锚核算**匹配边界 `ΔBrier / BSS` 概率校准分**与压测四象限混淆矩阵（`真金火炼 / 精准排雷 / 过度防卫误杀 / 漏检暗礁`） | 防止靠宽走廊刷分或周五半日改判虚增胜率；历史证伪事实卡片按 3 道门禁沉淀 |
+| **周中快检 & 周末复盘** | [`midweek.py`](app/src/main/python/src/tracking/midweek.py) 巡检当前落位分支与承重支柱健康度（任一承重支柱击穿即自动触发预警）；[`review.py`](app/src/main/python/src/tracking/review.py) 在周五收盘后以 `v1` 为锚、用与事前推演同源的去趋势对称经验分布核算**匹配边界 `ΔBrier / BSS` 概率校准分**与压测四象限混淆矩阵（`真金火炼 / 精准排雷 / 过度防卫误杀 / 漏检暗礁`） | 防止靠宽走廊刷分、消除事前/事后先验双标；历史证伪事实卡片按 3 道门禁沉淀 |
 
 - **多模型 BYOK 分层护栏（[`config.py`](app/src/main/python/src/config.py) · [`clients.py`](app/src/main/python/src/llm/clients.py)）**：支持 `Gemini`、`ChatGPT`、`Claude`、`DeepSeek`、`Qwen`、`Kimi`、`GLM`、`Doubao` 8 家模型。御三家旗舰（`TIER-01`）满血放行并支持自动异构盲审；高性价比模型（`TIER-02`）自动挂载「搜索与 JSON 解耦降级、20% 经验贝叶斯向基准率收缩、无真实引证禁判 `FALSIFIED`」三重确定性护栏，且严守“下位绝不自动审上位”。
 - 完整的 **45 路数据源清单、8 角色提示词体系与双语架构详解**，请参阅同源主仓库 [Aenua/is-ashare-lights-out-nextweek](https://github.com/Aenua/is-ashare-lights-out-nextweek)。
