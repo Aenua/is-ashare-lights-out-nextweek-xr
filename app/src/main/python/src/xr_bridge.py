@@ -2140,9 +2140,15 @@ def _normalize_widget_card(source_key: str, raw: dict[str, Any], symbol: str = "
     elif source_key == "em_fund_flow":
         s = raw.get("summary") or {}
         card["headline"] = f"5日主力 {_fmt_num(s.get('main_net_5d_wan'), '万', True)} · 10日 {_fmt_num(s.get('main_net_10d_wan'), '万', True)}"
-        for d in reversed((raw.get("recent_days") or [])[-5:]):
-            v = float(d.get("main_net_wan") or 0)
-            card["bars"].append({"label": str(d.get("date") or "")[5:], "value": v, "display": _fmt_num(v, "万", True), "tone": _tone_for_signed(v)})
+        period_bars = raw.get("period_bars") or []
+        if period_bars:
+            for b in period_bars:
+                v = float(b.get("value") or 0)
+                card["bars"].append({"label": str(b.get("label") or ""), "value": v, "display": _fmt_num(v, "万", True), "tone": _tone_for_signed(v)})
+        else:
+            for d in reversed((raw.get("recent_days") or [])[-5:]):
+                v = float(d.get("main_net_wan") or 0)
+                card["bars"].append({"label": str(d.get("date") or "")[5:], "value": v, "display": _fmt_num(v, "万", True), "tone": _tone_for_signed(v)})
     elif source_key == "em_margin":
         days = raw.get("recent_days") or []
         if days:
