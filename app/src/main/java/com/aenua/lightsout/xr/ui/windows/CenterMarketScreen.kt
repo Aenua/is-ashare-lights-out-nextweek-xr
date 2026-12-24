@@ -5796,12 +5796,12 @@ fun CloudAndByokSettingsOverlay(
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             Text(
-                                                text = "请选择退出后头显本地自选股与持仓的处理方式：",
+                                                text = "请选择退出后头显本地自选股、持仓与推演记录的处理方式：",
                                                 style = PicoTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                                                 color = AppColors.textPrimary,
                                             )
                                             Text(
-                                                text = "清空个人持仓并恢复默认展示可保护隐私，下次登录自动从云端完整恢复；也可在本地保留当前副本。",
+                                                text = "清空个人数据并恢复默认展示可保护持仓与策略隐私，下次登录自动从服务器完整恢复；也可保留本地副本。",
                                                 style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.sp),
                                                 color = AppColors.textMuted,
                                             )
@@ -5879,7 +5879,7 @@ fun CloudAndByokSettingsOverlay(
                                             )
                                         }
                                         Text(
-                                            text = "注册登录，自选股与持仓默认绑定账户跨端同步，并可加入内测获得算力额度。",
+                                            text = "注册登录，自选股、持仓与推演报告默认绑定账户跨端同步，并可加入内测获得算力额度。",
                                             style = PicoTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                                             color = Color(0xFFF6EAD0),
                                         )

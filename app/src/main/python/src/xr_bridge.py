@@ -114,8 +114,14 @@ from src.llm.pricing import aggregate_usage_summaries
 from src.portfolio import FeeConfig, compute_position, estimate_a_share_fee
 from src.portfolio_sync import (
     clear_local_personal_portfolio,
+    collect_prediction_delete_tombstones,
+    collect_symbol_deliberation_tombstones,
+    export_local_deliberation_upserts,
+    pull_cloud_deliberations_if_updated_sync,
     pull_cloud_portfolio_if_updated_async,
     pull_cloud_portfolio_if_updated_sync,
+    push_local_deliberations_to_cloud_async,
+    push_local_deliberations_to_cloud_sync,
     push_local_portfolio_to_cloud_sync,
     sync_portfolio_on_login_async,
 )
@@ -523,16 +529,21 @@ def _bump_sqlite_sequences_in_conn(conn: Any) -> None:
                 conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", (max_id, tbl))
 
 
-def _load_default_seed_watchlist() -> list[dict[str, Any]]:
+def _load_default_seed_bundle() -> dict[str, Any]:
     seed_path = Path(__file__).resolve().parent / "data" / "server_predictions_seed.json"
     if not seed_path.is_file():
-        return []
+        return {}
     try:
-        bundle = json.loads(seed_path.read_text(encoding="utf-8"))
-        wl = bundle.get("watchlist")
-        return [x for x in wl if isinstance(x, dict) and x.get("symbol")] if isinstance(wl, list) else []
+        data = json.loads(seed_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except Exception:
-        return []
+        return {}
+
+
+def _load_default_seed_watchlist() -> list[dict[str, Any]]:
+    bundle = _load_default_seed_bundle()
+    wl = bundle.get("watchlist")
+    return [x for x in wl if isinstance(x, dict) and x.get("symbol")] if isinstance(wl, list) else []
 
 
 def _apply_web_default_seed_v5_in_conn(conn: Any, ts: str) -> None:
@@ -667,7 +678,18 @@ def _apply_web_default_seed_v5_in_conn(conn: Any, ts: str) -> None:
 
 
 async def _sync_server_predictions_async(db: Database) -> dict[str, Any]:
-    """Incrementally pull any new or updated predictions, midweek checks, and weekly reviews from stop-dreaming.com/lights."""
+    """Incrementally pull new predictions: account-bound deliberations when logged in, or public showcase for guests."""
+    tok = (db.get_all_settings().get("cloud_auth_token") or "").strip()
+    if tok:
+        xr_hdrs, _ = _detect_xr_client_headers()
+        changed = await pull_cloud_portfolio_if_updated_async(
+            db,
+            force=True,
+            extra_headers=xr_hdrs,
+            transport=getattr(_RUNTIME, "cloud_http_transport", None),
+        )
+        return {"synced_predictions": 1 if changed else 0, "synced_checks": 0, "synced_reviews": 0, "account_mode": True}
+
     if not _RUNTIME.enable_live_quotes:
         return {"synced_predictions": 0, "synced_checks": 0, "synced_reviews": 0, "skipped": True}
 
@@ -2588,15 +2610,24 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
 
     if action == "remove_watchlist":
         norm = normalize_a_share_symbol(str(payload["symbol"]))
+        del_debates = bool(payload.get("delete_debates"))
+        delib_tombstones = collect_symbol_deliberation_tombstones(db, norm.code) if del_debates else []
         with db.connect() as conn:
             conn.execute("DELETE FROM watchlist WHERE symbol = ?", (norm.code,))
             if payload.get("delete_trades"):
                 conn.execute("DELETE FROM trades WHERE symbol = ?", (norm.code,))
-            if payload.get("delete_debates"):
+            if del_debates:
                 conn.execute("DELETE FROM predictions WHERE symbol = ?", (norm.code,))
                 conn.execute("DELETE FROM debate_runs WHERE symbol = ?", (norm.code,))
                 conn.execute("DELETE FROM stock_memories WHERE symbol = ?", (norm.code,))
         push_local_portfolio_to_cloud_sync(db, transport=getattr(_RUNTIME, "cloud_http_transport", None))
+        if delib_tombstones:
+            push_local_deliberations_to_cloud_sync(
+                db,
+                upserts_override=[],
+                deletes=delib_tombstones,
+                transport=getattr(_RUNTIME, "cloud_http_transport", None),
+            )
         return {"deleted": norm.code}
 
     if action == "clear_watchlist":
@@ -2720,6 +2751,12 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
         if payload.get("purge_failed"):
             with db.connect() as conn:
                 conn.execute("DELETE FROM debate_runs WHERE status = 'FAILED'")
+        if _RUNTIME.enable_live_quotes or getattr(_RUNTIME, "cloud_http_transport", None) is not None:
+            pull_cloud_deliberations_if_updated_sync(
+                db,
+                min_interval_sec=2.5,
+                transport=getattr(_RUNTIME, "cloud_http_transport", None),
+            )
         pred_id = int(payload["prediction_id"]) if payload.get("prediction_id") else None
         return _build_near_stage_cards(db, str(payload["symbol"]), prediction_id=pred_id)
 
@@ -2816,6 +2853,13 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                 )
                 pred_id = int(rec["id"]) if isinstance(rec, dict) and rec.get("id") else None
                 finish_debate_run(db, run_id, status="COMPLETED", prediction_id=pred_id)
+                xr_hdrs, _ = _detect_xr_client_headers()
+                await push_local_deliberations_to_cloud_async(
+                    db,
+                    symbol=symbol,
+                    extra_headers=xr_hdrs,
+                    transport=getattr(_RUNTIME, "cloud_http_transport", None),
+                )
                 return {"run_id": run_id, "status": "COMPLETED", "prediction_id": pred_id}
             except Exception as exc:
                 err_msg = f"{type(exc).__name__}: {exc}"
@@ -2858,6 +2902,7 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
         from src.debate.engine import extract_iso_week_key
 
         pid = int(payload["prediction_id"])
+        tombstones = collect_prediction_delete_tombstones(db, pid)
         with db.connect() as conn:
             row = conn.execute(
                 "SELECT id, symbol, parent_id, week_label FROM predictions WHERE id = ?",
@@ -2865,6 +2910,7 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
             ).fetchone()
             if not row:
                 return {"deleted_id": pid}
+            target_sym = str(row["symbol"])
 
             root_id = int(row["parent_id"] or row["id"])
             iso_wk = extract_iso_week_key(row["week_label"] or "")
@@ -2923,12 +2969,28 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                     )
 
             conn.execute("DELETE FROM predictions WHERE id = ?", (pid,))
+        surviving_upserts = export_local_deliberation_upserts(
+            db,
+            symbol=target_sym,
+            include_global_memories=False,
+        )
+        push_local_deliberations_to_cloud_sync(
+            db,
+            upserts_override=surviving_upserts,
+            deletes=tombstones,
+            transport=getattr(_RUNTIME, "cloud_http_transport", None),
+        )
         return {"deleted_id": pid}
 
     if action == "run_midweek_check":
         pid = int(payload["prediction_id"])
         note = str(payload.get("user_note") or "")
         res = _RUNTIME.run_async(run_midweek_light_check(db=db, prediction_id=pid, user_note=note), timeout=210.0)
+        push_local_deliberations_to_cloud_sync(
+            db,
+            prediction_id=pid,
+            transport=getattr(_RUNTIME, "cloud_http_transport", None),
+        )
         return {"check": res}
 
     if action == "run_midweek_revise":
@@ -2936,12 +2998,22 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
         note = str(payload.get("user_note") or "")
         cid = int(payload["check_id"]) if payload.get("check_id") else None
         res = _RUNTIME.run_async(run_midweek_revision(db=db, prediction_id=pid, user_note=note, check_id=cid), timeout=240.0)
+        push_local_deliberations_to_cloud_sync(
+            db,
+            prediction_id=pid,
+            transport=getattr(_RUNTIME, "cloud_http_transport", None),
+        )
         return {"prediction": res}
 
     if action == "run_weekend_review":
         pid = int(payload["prediction_id"])
         override = payload.get("actual_override")
         res = _RUNTIME.run_async(run_weekly_review(db=db, prediction_id=pid, actual_override=override), timeout=240.0)
+        push_local_deliberations_to_cloud_sync(
+            db,
+            prediction_id=pid,
+            transport=getattr(_RUNTIME, "cloud_http_transport", None),
+        )
         return {"review": res}
 
     if action == "get_settings":
@@ -3168,6 +3240,8 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                 token=tok,
                 user_id=uid or "",
                 can_seed_cloud=can_seed,
+                can_seed_deliberations=(prev_bound in {"", str(uid)}),
+                purge_xr_showcase=True,
                 extra_headers=xr_hdrs,
                 transport=getattr(_RUNTIME, "cloud_http_transport", None),
             )
@@ -3222,6 +3296,8 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                 token=tok,
                 user_id=uid or "",
                 can_seed_cloud=can_seed,
+                can_seed_deliberations=(prev_bound in {"", str(uid)}),
+                purge_xr_showcase=True,
                 extra_headers=xr_hdrs,
                 transport=getattr(_RUNTIME, "cloud_http_transport", None),
             )
@@ -3279,7 +3355,12 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
     if action == "cloud_logout":
         keep_local = bool(payload.get("keep_local_data", False))
         if not keep_local:
-            clear_local_personal_portfolio(db, seed_watchlist=_load_default_seed_watchlist())
+            clear_local_personal_portfolio(
+                db,
+                seed_watchlist=_load_default_seed_watchlist(),
+                clear_deliberations=True,
+                restore_xr_seed_bundle=_load_default_seed_bundle(),
+            )
         updated = db.update_settings(
             {
                 "compute_mode": "byok",
@@ -3288,6 +3369,7 @@ def _dispatch(action: str, payload: dict[str, Any], progress_cb: Callable[[str],
                 "cloud_user_id": "",
                 "cloud_balance_credits": "0",
                 "cloud_portfolio_revision": "0",
+                "cloud_deliberation_revision": "0",
             }
         )
         return {"kept_local_data": keep_local, "settings": sanitize_settings_for_client(updated)}

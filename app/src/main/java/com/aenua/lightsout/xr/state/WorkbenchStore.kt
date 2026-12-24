@@ -2520,10 +2520,12 @@ object WorkbenchStore {
                 val syncObj = data.optJSONObject("portfolio_sync")
                 val syncAct = syncObj?.optString("sync_action").orEmpty()
                 val wlCnt = syncObj?.optInt("watchlist_count", 0) ?: 0
+                val predCnt = syncObj?.optInt("prediction_count", 0) ?: 0
+                val predTxt = if (predCnt > 0) "及 $predCnt 份推演报告" else ""
                 val syncSuffix = when (syncAct) {
-                    "pulled_from_cloud" -> "，已同步账户自选（$wlCnt 只标的）与持仓"
-                    "bound_local_to_cloud" -> "，已绑定当前自选（$wlCnt 只标的）与持仓"
-                    else -> "，自选与持仓已开启跨端同步"
+                    "pulled_from_cloud" -> "，已同步账户自选（$wlCnt 只标的）、持仓$predTxt"
+                    "bound_local_to_cloud" -> "，已绑定当前自选（$wlCnt 只标的）、持仓$predTxt"
+                    else -> "，自选、持仓与推演记录已开启跨端同步"
                 }
                 showBanner("已绑定云算力账号 ${user?.optString("email")}（余额 ${user?.optInt("balance_credits", 0)} 点）$syncSuffix")
             }.onFailure { err ->
@@ -2554,14 +2556,16 @@ object WorkbenchStore {
                 val syncObj = data.optJSONObject("portfolio_sync")
                 val syncAct = syncObj?.optString("sync_action").orEmpty()
                 val wlCnt = syncObj?.optInt("watchlist_count", 0) ?: 0
+                val predCnt = syncObj?.optInt("prediction_count", 0) ?: 0
+                val predTxt = if (predCnt > 0) "及 $predCnt 份推演报告" else ""
                 val msg = when (syncAct) {
-                    "pulled_from_cloud" -> "已登录 ${user?.optString("email")}，已同步账户自选（$wlCnt 只标的）与持仓"
+                    "pulled_from_cloud" -> "已登录 ${user?.optString("email")}，已同步账户自选（$wlCnt 只标的）、持仓$predTxt"
                     "bound_local_to_cloud" ->
-                        if (isRegister) "注册成功！当前自选（$wlCnt 只标的）与持仓已绑定至账户"
-                        else "已登录 ${user?.optString("email")}，已绑定当前自选（$wlCnt 只标的）与持仓"
+                        if (isRegister) "注册成功！当前自选（$wlCnt 只标的）、持仓${predTxt}已绑定至账户"
+                        else "已登录 ${user?.optString("email")}，已绑定当前自选（$wlCnt 只标的）、持仓$predTxt"
                     else ->
-                        if (isRegister) "注册成功！已登录 ${user?.optString("email")}（自选与持仓已开启账户同步）"
-                        else "已登录 ${user?.optString("email")}（余额 $bal 点，自选与持仓已开启账户同步）"
+                        if (isRegister) "注册成功！已登录 ${user?.optString("email")}（自选、持仓与推演已开启账户同步）"
+                        else "已登录 ${user?.optString("email")}（余额 $bal 点，自选、持仓与推演已开启账户同步）"
                 }
                 showBanner(msg)
                 onResult?.invoke(true, null)
@@ -2581,7 +2585,7 @@ object WorkbenchStore {
                 if (data.optBoolean("logged_in", false)) {
                     val bal = data.optJSONObject("user")?.optInt("balance_credits", 0) ?: 0
                     val synced = data.optBoolean("portfolio_synced", false)
-                    showBanner(if (synced) "账户额度（$bal 点）与云端自选持仓已同步刷新" else "内测额度已刷新：$bal 点")
+                    showBanner(if (synced) "账户额度（$bal 点）、自选持仓与推演记录已同步刷新" else "内测额度已刷新：$bal 点")
                 }
             }.onFailure { err ->
                 showBanner("刷新失败：${err.message}")
@@ -2618,8 +2622,8 @@ object WorkbenchStore {
                 loadSettings()
                 reloadWorkspaceAfterAccountSync()
                 showBanner(
-                    if (keepLocalData) "已退出账号（头显本地已保留自选与持仓副本）"
-                    else "已退出账号并清理个人持仓，恢复默认展示自选",
+                    if (keepLocalData) "已退出账号（头显本地已保留自选、持仓与推演副本）"
+                    else "已退出账号并清理个人数据，恢复默认展示自选与推演",
                 )
             }
         }
