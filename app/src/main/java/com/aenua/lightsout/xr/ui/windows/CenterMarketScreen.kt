@@ -5654,6 +5654,7 @@ fun CloudAndByokSettingsOverlay(
                         }
 
                         "beta_token" -> {
+                            var showLogoutChoices by remember(state.cloudAccount.loggedIn) { mutableStateOf(false) }
                             Column(
                                 modifier = Modifier.verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -5772,7 +5773,7 @@ fun CloudAndByokSettingsOverlay(
                                                 label = "退出",
                                                 small = true,
                                                 variant = PillVariant.Ghost,
-                                                onClick = { WorkbenchStore.logoutCloud() },
+                                                onClick = { showLogoutChoices = !showLogoutChoices },
                                             )
                                         }
                                         SleekPillButton(
@@ -5781,6 +5782,62 @@ fun CloudAndByokSettingsOverlay(
                                             variant = PillVariant.Primary,
                                             onClick = { WorkbenchStore.toggleCloudComputeMode() },
                                         )
+                                    }
+
+                                    if (showLogoutChoices) {
+                                        val choiceShape = RoundedCornerShape(12.dp)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(choiceShape)
+                                                .background(Color(0x18FFFFFF))
+                                                .border(1.dp, AppColors.borderSubtle, choiceShape)
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "请选择退出后头显本地自选股与持仓的处理方式：",
+                                                style = PicoTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                                color = AppColors.textPrimary,
+                                            )
+                                            Text(
+                                                text = "清空个人持仓并恢复默认展示可保护隐私，下次登录自动从云端完整恢复；也可在本地保留当前副本。",
+                                                style = PicoTheme.typography.bodyTiny.copy(fontSize = 11.sp),
+                                                color = AppColors.textMuted,
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                SleekPillButton(
+                                                    label = "取消",
+                                                    small = true,
+                                                    variant = PillVariant.Ghost,
+                                                    onClick = { showLogoutChoices = false },
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    SleekPillButton(
+                                                        label = "保留本地副本",
+                                                        small = true,
+                                                        variant = PillVariant.Ghost,
+                                                        onClick = {
+                                                            showLogoutChoices = false
+                                                            WorkbenchStore.logoutCloud(keepLocalData = true)
+                                                        },
+                                                    )
+                                                    SleekPillButton(
+                                                        label = "清空并恢复默认",
+                                                        small = true,
+                                                        variant = PillVariant.Primary,
+                                                        onClick = {
+                                                            showLogoutChoices = false
+                                                            WorkbenchStore.logoutCloud(keepLocalData = false)
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 } else {
                                     // Guest Beta Card (`BETA ACCESS · GEMINI 4`)
@@ -5822,7 +5879,7 @@ fun CloudAndByokSettingsOverlay(
                                             )
                                         }
                                         Text(
-                                            text = "注册登录，加入内测获得算力额度。",
+                                            text = "注册登录，自选股与持仓默认绑定账户跨端同步，并可加入内测获得算力额度。",
                                             style = PicoTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                                             color = Color(0xFFF6EAD0),
                                         )

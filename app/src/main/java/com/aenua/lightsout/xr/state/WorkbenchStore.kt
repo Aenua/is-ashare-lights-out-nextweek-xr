@@ -922,8 +922,14 @@ object WorkbenchStore {
                     listOf(first.copy(selectedSymbols = firstSelected)) +
                         cur.marketBoards.drop(1).map { it.copy(selectedSymbols = it.selectedSymbols.filter { s -> s in validCodes }) }
                 } else {
-                    cur.marketBoards.map { b ->
+                    val filtered = cur.marketBoards.map { b ->
                         b.copy(selectedSymbols = b.selectedSymbols.filter { it in validCodes })
+                    }
+                    if (filtered.isNotEmpty() && filtered.all { it.selectedSymbols.isEmpty() } && nextFocus.isNotEmpty()) {
+                        val first = filtered.first()
+                        listOf(first.copy(selectedSymbols = listOf(nextFocus))) + filtered.drop(1)
+                    } else {
+                        filtered
                     }
                 }
                 _state.update { st ->
@@ -2494,6 +2500,11 @@ object WorkbenchStore {
         _state.update { it.copy(settingsVerifyError = null) }
     }
 
+    private fun reloadWorkspaceAfterAccountSync() {
+        panelCache.clear()
+        refreshWatchlist(initialBoot = false, silent = false)
+    }
+
     fun exchangeXrPairCode(code4: String, baseUrl: String) {
         scope.launch {
             _state.update { it.copy(busyActionLabel = "正在验证 4 位头显配对码...") }
@@ -2504,8 +2515,17 @@ object WorkbenchStore {
             PythonBridge.call(appContext, "xr_pair_exchange", payload).onSuccess { data ->
                 _state.update { it.copy(busyActionLabel = null) }
                 loadSettings()
+                reloadWorkspaceAfterAccountSync()
                 val user = data.optJSONObject("user")
-                showBanner("已绑定云算力账号 ${user?.optString("email")}（余额 ${user?.optInt("balance_credits", 0)} 点）")
+                val syncObj = data.optJSONObject("portfolio_sync")
+                val syncAct = syncObj?.optString("sync_action").orEmpty()
+                val wlCnt = syncObj?.optInt("watchlist_count", 0) ?: 0
+                val syncSuffix = when (syncAct) {
+                    "pulled_from_cloud" -> "，已同步账户自选（$wlCnt 只标的）与持仓"
+                    "bound_local_to_cloud" -> "，已绑定当前自选（$wlCnt 只标的）与持仓"
+                    else -> "，自选与持仓已开启跨端同步"
+                }
+                showBanner("已绑定云算力账号 ${user?.optString("email")}（余额 ${user?.optInt("balance_credits", 0)} 点）$syncSuffix")
             }.onFailure { err ->
                 _state.update { it.copy(busyActionLabel = null) }
                 showBanner("配对失败：${err.message}")
@@ -2528,12 +2548,22 @@ object WorkbenchStore {
             }
             PythonBridge.call(appContext, action, payload).onSuccess { data ->
                 loadSettings()
+                reloadWorkspaceAfterAccountSync()
                 val user = data.optJSONObject("user")
                 val bal = user?.optInt("balance_credits", 0) ?: 0
-                showBanner(
-                    if (isRegister) "注册成功！已登录 ${user?.optString("email")}（余额 $bal 点）"
-                    else "已登录 ${user?.optString("email")}（余额 $bal 点）",
-                )
+                val syncObj = data.optJSONObject("portfolio_sync")
+                val syncAct = syncObj?.optString("sync_action").orEmpty()
+                val wlCnt = syncObj?.optInt("watchlist_count", 0) ?: 0
+                val msg = when (syncAct) {
+                    "pulled_from_cloud" -> "已登录 ${user?.optString("email")}，已同步账户自选（$wlCnt 只标的）与持仓"
+                    "bound_local_to_cloud" ->
+                        if (isRegister) "注册成功！当前自选（$wlCnt 只标的）与持仓已绑定至账户"
+                        else "已登录 ${user?.optString("email")}，已绑定当前自选（$wlCnt 只标的）与持仓"
+                    else ->
+                        if (isRegister) "注册成功！已登录 ${user?.optString("email")}（自选与持仓已开启账户同步）"
+                        else "已登录 ${user?.optString("email")}（余额 $bal 点，自选与持仓已开启账户同步）"
+                }
+                showBanner(msg)
                 onResult?.invoke(true, null)
             }.onFailure { err ->
                 onResult?.invoke(false, err.message ?: "请求失败，请检查网络连接")
@@ -2545,9 +2575,13 @@ object WorkbenchStore {
         scope.launch {
             PythonBridge.call(appContext, "cloud_refresh_me").onSuccess { data ->
                 loadSettings()
+                if (data.optBoolean("portfolio_synced", false)) {
+                    reloadWorkspaceAfterAccountSync()
+                }
                 if (data.optBoolean("logged_in", false)) {
                     val bal = data.optJSONObject("user")?.optInt("balance_credits", 0) ?: 0
-                    showBanner("内测额度已刷新：$bal 点")
+                    val synced = data.optBoolean("portfolio_synced", false)
+                    showBanner(if (synced) "账户额度（$bal 点）与云端自选持仓已同步刷新" else "内测额度已刷新：$bal 点")
                 }
             }.onFailure { err ->
                 showBanner("刷新失败：${err.message}")
@@ -2577,11 +2611,16 @@ object WorkbenchStore {
         }
     }
 
-    fun logoutCloud() {
+    fun logoutCloud(keepLocalData: Boolean = false) {
         scope.launch {
-            PythonBridge.call(appContext, "cloud_logout").onSuccess {
+            val payload = JSONObject().put("keep_local_data", keepLocalData)
+            PythonBridge.call(appContext, "cloud_logout", payload).onSuccess {
                 loadSettings()
-                showBanner("已退出内测账号，切回自备 API Key 模式")
+                reloadWorkspaceAfterAccountSync()
+                showBanner(
+                    if (keepLocalData) "已退出账号（头显本地已保留自选与持仓副本）"
+                    else "已退出账号并清理个人持仓，恢复默认展示自选",
+                )
             }
         }
     }
