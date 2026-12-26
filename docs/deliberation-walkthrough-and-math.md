@@ -14,7 +14,7 @@ This specification provides a transparent, end-to-end **whitebox walkthrough** o
 
 It serves two complementary purposes:
 1. **Rapid Mental-Model Recovery**: Understand the exact sequence of cognitive hops, information barriers, and anti-bias safeguards in five minutes when revisiting the repository on a new workstation.
-2. **Auditable Quantitative Rigor**: Expose every deterministic Python equation in [`src/data/indicators.py`](../src/data/indicators.py), [`src/debate/verifiers.py`](../src/debate/verifiers.py), and [`src/tracking/review.py`](../src/tracking/review.py)—accompanied by a **calculator-verifiable live worked example** on **CMES Nanjing Tanker (`601975` 招商南油)**.
+2. **Auditable Quantitative Rigor**: Expose every deterministic Python equation in [`src/data/indicators.py`](../app/src/main/python/src/data/indicators.py), [`src/debate/verifiers.py`](../app/src/main/python/src/debate/verifiers.py), and [`src/tracking/review.py`](../app/src/main/python/src/tracking/review.py)—accompanied by a **calculator-verifiable live worked example** on **CMES Nanjing Tanker (`601975` 招商南油)**.
 
 ---
 
@@ -116,7 +116,7 @@ Immediately on exit, Python executes `enforce_verdict_guardrails`, `compute_baye
 Every quantitative figure below is taken verbatim from a real mid-week blind deliberation run on **CMES Nanjing Tanker (`601975` 招商南油)** captured on **Tuesday, Dec 22, 2026 at `10:52` CST** (spot price **`RMB 3.57`**, previous close **`RMB 3.50`**, `45/45` feeds `ok`). You can verify every result on a pocket calculator.
 
 #### 1. Remaining-Day $\sqrt{t/5}$ Volatility Scaling & Cent-Compounded Exchange Price Limits
-*Source: [`compute_volatility_calibration`](../src/debate/verifiers.py#L126-L225) & [`compute_ashare_price_limits`](../src/debate/verifiers.py#L32-L123)*
+*Source: [`compute_volatility_calibration`](../app/src/main/python/src/debate/verifiers.py#L126-L225) & [`compute_ashare_price_limits`](../app/src/main/python/src/debate/verifiers.py#L32-L123)*
 
 When deliberation runs mid-week, `infer_target_week_context` counts the exact remaining trading days $t \in \{1, 2, 3, 4, 5\}$ through Friday `15:00` close. Under additive daily return variance, the 5-day weekly $\text{ATR}_{14}$ natural range scales by $\sqrt{t/5}$:
 
@@ -139,7 +139,7 @@ $$
     - Floor: $3.50 \to 3.15 \to 2.84 \to 2.56 \to \mathbf{\text{RMB } 2.29}$ (`-35.85%` vs. `3.57`).
 
 #### 2. 1-Year Rolling Volume Percentile & CYQ Turnover-Decay Chip Model
-*Source: [`compute_weekly_structure`](../src/data/indicators.py#L441-L450) & [`compute_chip_distribution`](../src/data/indicators.py#L180-L262)*
+*Source: [`compute_weekly_structure`](../app/src/main/python/src/data/indicators.py#L441-L450) & [`compute_chip_distribution`](../app/src/main/python/src/data/indicators.py#L180-L262)*
 
 - **Rolling 5-Day Volume Percentile**: Across the trailing ~252 daily bars, Python computes every 5-day moving-average volume $V_k^{(5)} = \frac{1}{5}\sum_{j=k-4}^{k} V_j$ ($M = 248$ windows) and ranks the current window:
 
@@ -156,7 +156,7 @@ $$
 - **Live Audit on `601975`**: $\text{VolRank}_{5\text{d}} = \mathbf{9.4\%}$ ($\le 15\%$ threshold $\rightarrow$ tagged *"1-Year Extreme Dry-Up Volume"*); CYQ average holding cost $= \mathbf{\text{RMB } 3.79}$, profit-chip ratio $= 44.1\%$, leaving **$100\% - 44.1\% = \mathbf{55.9\%}$ overhead trapped supply** above spot.
 
 #### 3. Deterministic Citation Set-Membership & Bare-Domain Grounding Gate
-*Source: [`audit_stage_citations`](../src/debate/verifiers.py#L634-L707) & [`_build_stress_v_web_items`](../src/debate/engine.py)*
+*Source: [`audit_stage_citations`](../app/src/main/python/src/debate/verifiers.py#L634-L707) & [`_build_stress_v_web_items`](../app/src/main/python/src/debate/engine.py)*
 
 Let $\mathcal{I}_{\text{valid}} = \{Q_1, \dots, M_k\} \cup \{G_1, \dots, G_n\} \cup \{V_1, \dots, V_m\} \cup \{H_1, \dots, H_r\}$ be the exact set of IDs present in the lossless dossier. After Steps 3, 4, and 5, regex extraction checks every cited ID $c$:
 - Any $c \notin \mathcal{I}_{\text{valid}}$ is flagged immediately in `unverified_refs` (and under `TIER-02` models, any `FALSIFIED` verdict lacking a verified citation ID is automatically downgraded to `WEAKENED`).
@@ -164,7 +164,7 @@ Let $\mathcal{I}_{\text{valid}} = \{Q_1, \dots, M_k\} \cup \{G_1, \dots, G_n\} \
 - **Live Audit on `601975`**: Step 3 verified `29` IDs (`unverified_refs = []`); Step 4 verified `26` IDs + `3/3` live web verifications (`[V1..V3]`, `unverified_refs = []`); Step 5 verified `25` IDs (`unverified_refs = []`).
 
 #### 4. Weighted Causal Pillar Survival Rate
-*Source: [`normalize_pillar_weights`](../src/debate/verifiers.py#L710-L759) & [`compute_pillar_stress_survival`](../src/debate/verifiers.py#L762-L830)*
+*Source: [`normalize_pillar_weights`](../app/src/main/python/src/debate/verifiers.py#L710-L759) & [`compute_pillar_stress_survival`](../app/src/main/python/src/debate/verifiers.py#L762-L830)*
 
 Step 3 assigns raw weights $w_1, \dots, w_4$ ($\sum w_i = 100$) blindly before Step 4 runs. Step 4 stamps each pillar $i$ with verdict $v_i \in \{\text{SURVIVED}, \text{WEAKENED}, \text{FALSIFIED}\}$, mapped to fixed survival multipliers $m(\text{SURVIVED}) = 1.0$, $m(\text{WEAKENED}) = 0.5$, $m(\text{FALSIFIED}) = 0.0$:
 
@@ -180,7 +180,7 @@ $$
   - **Exact Sum**: $15.0\% + 0.0\% + 12.5\% + 20.0\% = \mathbf{47.5\%}$.
 
 #### 5. Median-Detrended HAR (`0.35`) Mirror-Symmetric Prior & Matched-Boundary Re-Alignment
-*Source: [`build_drift_free_symmetric_abs_samples`](../src/data/indicators.py#L265-L309) & [`evaluate_symmetric_corridor_prior_from_abs`](../src/data/indicators.py#L312-L341)*
+*Source: [`build_drift_free_symmetric_abs_samples`](../app/src/main/python/src/data/indicators.py#L265-L309) & [`evaluate_symmetric_corridor_prior_from_abs`](../app/src/main/python/src/data/indicators.py#L312-L341)*
 
 Across 5,500+ A-share 5-day windows, trailing 1-year mean return drift exhibits near-zero out-of-sample predictive correlation ($\rho \approx -0.01$) for next week's direction, whereas volatility scale and fat-tail kurtosis persist strongly. Python therefore constructs a **drift-free, volatility-adapted mirror-symmetric empirical distribution**:
 
@@ -212,7 +212,7 @@ $$
   - Arbiter posterior **`25.0% / 48.0% / 27.0%`** represents clean, disciplined shifts of **`+1.6% / -1.7% / +0.1%`**.
 
 #### 6. `P10 / P90` Fat-Tail Floor & Piecewise-Triangular Full-Distribution $E[R]$ and Omega Ratio ($\Omega$)
-*Source: [`_piecewise_branch_pos_neg_moments`](../src/debate/verifiers.py#L833-L880) & [`compute_bayesian_payoff_ledger`](../src/debate/verifiers.py#L883-L1117)*
+*Source: [`_piecewise_branch_pos_neg_moments`](../app/src/main/python/src/debate/verifiers.py#L833-L880) & [`compute_bayesian_payoff_ledger`](../app/src/main/python/src/debate/verifiers.py#L883-L1117)*
 
 First, to prevent LLMs from underestimating A-share tail excursions, Python enforces the empirical `P10 / P90` outer floor before clamping to physical exchange price limits:
 
@@ -264,7 +264,7 @@ $$
      - $\Omega = 1.5413\% / 1.4490\% = 1.0637 \implies \mathbf{1.06\times}$
 
 #### 7. Log-Symmetric 5-Tier Verdict Reconciliation Guardrails
-*Source: [`reconcile_verdict_with_payoff`](../src/debate/verifiers.py#L1120-L1202)*
+*Source: [`reconcile_verdict_with_payoff`](../app/src/main/python/src/debate/verifiers.py#L1120-L1202)*
 
 To prevent verbal optimism/pessimism disconnected from payoff math (and conversely, to prevent lazy "muddy middle" `震荡磨人` ratings when tail skew is decisive), Python enforces log-symmetric rating invariants ($\Omega$ cutoffs are exact reciprocals, e.g., $1 / 1.35 \approx 0.74$, $1 / 1.12 \approx 0.89$, $1 / 1.38 \approx 0.72$, with adaptive skew threshold $\tau_{\text{skew}} = \min(1.05\%, \max(0.35\%, 0.14 \cdot \text{ATR}_t))$):
 
@@ -305,7 +305,7 @@ $$
 
 编写本专篇旨在达成两个核心目标：
 1. **跨设备五分钟找回全局直觉**：无论何时换新电脑重新拉取仓库，无需通读数千行源码，即可通过“8 间物理隔音盲室接力”模型迅速理清整套防偏见认知流水线；
-2. **计算器级白盒公信力核验**：将 [`src/data/indicators.py`](../src/data/indicators.py)、[`src/debate/verifiers.py`](../src/debate/verifiers.py) 与 [`src/tracking/review.py`](../src/tracking/review.py) 中所有确定性 Python 数学公式全部摊开，并附上 **招商南油（`601975`）真实盘中盲测的逐位算术验算**——任何读者均可拿手机计算器现场核对每一个小数位。
+2. **计算器级白盒公信力核验**：将 [`src/data/indicators.py`](../app/src/main/python/src/data/indicators.py)、[`src/debate/verifiers.py`](../app/src/main/python/src/debate/verifiers.py) 与 [`src/tracking/review.py`](../app/src/main/python/src/tracking/review.py) 中所有确定性 Python 数学公式全部摊开，并附上 **招商南油（`601975`）真实盘中盲测的逐位算术验算**——任何读者均可拿手机计算器现场核对每一个小数位。
 
 ---
 
@@ -387,7 +387,7 @@ Python 按下标直接从原数组切片组装最终编号卷宗——**既剔�
 以下全部数值均取自 **招商南油（`601975`）** 于 **2026 年 12 月 22 日（周二）`10:52` 盘中** 执行的真实物理隔离盲测档案（基准现价 **`3.57` 元**，昨收 **`3.50` 元**，`45/45` 信源全通）。你可以直接用计算器逐项验算：
 
 #### 1. 剩余交易日 $\sqrt{t/5}$ 波幅缩放与分板块逐日四舍五入物理涨跌停极值
-*对应源码：[`compute_volatility_calibration`](../src/debate/verifiers.py#L126-L225) · [`compute_ashare_price_limits`](../src/debate/verifiers.py#L32-L123)*
+*对应源码：[`compute_volatility_calibration`](../app/src/main/python/src/debate/verifiers.py#L126-L225) · [`compute_ashare_price_limits`](../app/src/main/python/src/debate/verifiers.py#L32-L123)*
 
 周中发起推演时，`infer_target_week_context` 自动推算截至本周五 `15:00` 收盘所覆盖的剩余交易日数 $t \in \{1, 2, 3, 4, 5\}$。依据独立增量方差可加性，5 日标准周自然波幅 $\text{ATR}_{\text{week}}$ 按 $\sqrt{t/5}$ 精确收敛：
 
@@ -410,14 +410,14 @@ $$
     - 连续跌停：$3.50 \to 3.15 \to 2.84 \to 2.56 \to \mathbf{2.29}$ **元**（较现价 `-35.85%`）。
 
 #### 2. 近一年量能百分位与本地 CYQ 换手衰减筹码沉淀模型
-*对应源码：[`compute_weekly_structure`](../src/data/indicators.py#L441-L450) · [`compute_chip_distribution`](../src/data/indicators.py#L180-L262)*
+*对应源码：[`compute_weekly_structure`](../app/src/main/python/src/data/indicators.py#L441-L450) · [`compute_chip_distribution`](../app/src/main/python/src/data/indicators.py#L180-L262)*
 
 - **近一年 5 日量能分位**：在过去约 252 根日 K 线上计算全部滚动 5 日均量 $V_k^{(5)}$（共 $M = 248$ 个窗口），求最新 5 日均量所处历史经验分位 $\text{VolRank}_{5\text{d}} = \frac{\#\{k : V_k^{(5)} \le V_{\text{now}}^{(5)}\}}{M} \times 100\%$（$\le 15\%$ 判定为“近一年极度地量”）。
 - **CYQ 换手衰减筹码分布**：在一年高低价 120 格网格上，逐日按受限相对换手率 $\delta_t = \text{clip}\!\left(0.03 \cdot \frac{V_t}{\bar{V}}, 0.01, 0.20\right)$ 衰减历史存量老筹码，并将当日新换手筹码 $\delta_t$ 按典型价 $P_{\text{typ}, t} = \frac{H_t + L_t + 2C_t}{4}$ 为峰值的三角权重注入当日 $[L_t, H_t]$ 区间。
 - **招商南油（`601975`）实盘验算**：5 日量能排在近一年倒数第 **`9.4%` 分位**（极度地量）；全市场平均持仓成本 **`3.79` 元**，现价 `3.57` 元及以下获利筹码占 `44.1%`，上方未解套筹码精确为 $100\% - 44.1\% = \mathbf{55.9\%}$。
 
 #### 3. 证据编号集合真伪对账与 `[V1..Vk]` 源站纯域名防幻觉门禁
-*对应源码：[`audit_stage_citations`](../src/debate/verifiers.py#L634-L707) · [`_build_stress_v_web_items`](../src/debate/engine.py)*
+*对应源码：[`audit_stage_citations`](../app/src/main/python/src/debate/verifiers.py#L634-L707) · [`_build_stress_v_web_items`](../app/src/main/python/src/debate/engine.py)*
 
 每次节点 2（立论）、节点 3（压测）、节点 4（终裁）输出后，Python 均将引用的全部编号对表卷宗合法集合 $\mathcal{I}_{\text{valid}}$：
 - 只要出现 1 个不存在的编号立即打入 `unverified_refs` 告警（且对 `TIER-02` 二流模型，凡无真实核验编号支撑的 `FALSIFIED` 印章一律强制降级为 `WEAKENED`）；
@@ -425,7 +425,7 @@ $$
 - **招商南油（`601975`）实盘验算**：立论核验 `29` 个编号、压测核验 `26` 个编号 + `3/3` 条新增联网实证 `[V1..V3]`、终裁核验 `25` 个编号，**三轮 `unverified_refs` 全部为 `[]`（零幻觉引用）**。
 
 #### 4. 承重支柱加权压测存活率公式（一秒心算可验）
-*对应源码：[`normalize_pillar_weights`](../src/debate/verifiers.py#L710-L759) · [`compute_pillar_stress_survival`](../src/debate/verifiers.py#L762-L830)*
+*对应源码：[`normalize_pillar_weights`](../app/src/main/python/src/debate/verifiers.py#L710-L759) · [`compute_pillar_stress_survival`](../app/src/main/python/src/debate/verifiers.py#L762-L830)*
 
 立论官在盲态下预先锁定 4 根支柱权重 $\sum_{i=1}^4 w_i = 100\%$；压测官逐根盖章后，Python 按固定折算率 $m(\text{SURVIVED}) = 1.0$、$m(\text{WEAKENED}) = 0.5$、$m(\text{FALSIFIED}) = 0.0$ 核算：
 
@@ -441,7 +441,7 @@ $$
   - **四项合计**：$15.0\% + 0.0\% + 12.5\% + 20.0\% = \mathbf{47.5\%}$。
 
 #### 5. 中位数去趋势 HAR（`0.35`）镜像对称先验与“非对称支撑/压力同边界重对齐”
-*对应源码：[`build_drift_free_symmetric_abs_samples`](../src/data/indicators.py#L265-L309) · [`evaluate_symmetric_corridor_prior_from_abs`](../src/data/indicators.py#L312-L341)*
+*对应源码：[`build_drift_free_symmetric_abs_samples`](../app/src/main/python/src/data/indicators.py#L265-L309) · [`evaluate_symmetric_corridor_prior_from_abs`](../app/src/main/python/src/data/indicators.py#L312-L341)*
 
 在逾 5,500 个 A 股真实周窗口样本外检验中，“过去一年平均涨跌趋势”对下周方向的预测相关性接近于零（$\rho \approx -0.01$），而个股的**波动率尺度与厚尾分布形态**则高度持续。为彻底消除“过去跌多了就惯性看空、涨多了就惯性看多”的趋势偏见，Python 构建了**去趋势自适应镜像经验分布**：
 
@@ -465,7 +465,7 @@ $$
    中间基准震荡自然概率即为 $100\% - 23.4\% - 26.9\% = \mathbf{49.7\%}$。对比终裁官给出的后验概率 **`25.0% / 48.0% / 27.0%`**（较同边界自然基准仅微调 **`+1.6% / -1.7% / +0.1%`**），直观印证概率定价严丝合缝、毫无拍脑袋水分。
 
 #### 6. `P10 / P90` 肥尾保底与分段三角全分布积分（期望收益 $E[R]$ 与 Omega 赔率比 $\Omega$）
-*对应源码：[`_piecewise_branch_pos_neg_moments`](../src/debate/verifiers.py#L833-L880) · [`compute_bayesian_payoff_ledger`](../src/debate/verifiers.py#L883-L1117)*
+*对应源码：[`_piecewise_branch_pos_neg_moments`](../app/src/main/python/src/debate/verifiers.py#L833-L880) · [`compute_bayesian_payoff_ledger`](../app/src/main/python/src/debate/verifiers.py#L883-L1117)*
 
 大模型天生容易低估 A 股暴涨暴跌的尾部幅度。Python 首先用第 5 步测出的历史同周期 `P10 / P90` 对牛熊外沿执行**肥尾保底拓宽**（随后再受物理涨跌停极值约束）：
 - 招商南油终裁官原始填写的牛市上限 `+6.80%`、熊市下限 `-6.20%`，被代码按历史 4 日 `P90 / P10`（`±7.43%`）自动保底拓宽至 **`[+3.64%, +7.43%]`**（`3.70 ~ 3.84` 元）与 **`[-7.43%, -3.08%]`**（`3.30 ~ 3.46` 元）。
@@ -514,7 +514,7 @@ $$
      - **Omega 赔率比 $\Omega$** $= 1.5413\% \div 1.4490\% = 1.0637 \implies$ 报告精确显示 **`1.06x`**
 
 #### 7. 对数对称五档评级“防嘴硬”强制对账护栏
-*对应源码：[`reconcile_verdict_with_payoff`](../src/debate/verifiers.py#L1120-L1202)*
+*对应源码：[`reconcile_verdict_with_payoff`](../app/src/main/python/src/debate/verifiers.py#L1120-L1202)*
 
 算出精确 $E[R]$ 与 $\Omega$ 后，为彻底杜绝“数学期望根本不赚钱却嘴硬喊买”或“左右尾已严重偏态却和稀泥判震荡”，Python 执行严格对数倒数对称（如 $1 / 1.35 \approx 0.74$、$1 / 1.38 \approx 0.72$，动态偏态阈值 $\tau_{\text{skew}} = \min(1.05\%, \max(0.35\%, 0.14 \cdot \text{ATR}_t))$）的五档评级硬校准：
 
